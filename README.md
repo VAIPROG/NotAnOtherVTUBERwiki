@@ -179,7 +179,7 @@ Full reasoning, including why Bun is not on the request path, is in
 Prerequisites: Rust 1.98 (edition 2024), Docker with compose, Bun 1.4.2 or newer, sqlx-cli.
 
 ```bash
-git clone https://github.com/Vadim-Khristenko/NotAnOtherVTUBERwiki.git
+git clone https://github.com/VAIPROG/NotAnOtherVTUBERwiki.git
 cd NotAnOtherVTUBERwiki
 
 # 1. Start PostgreSQL 18 and Valkey 9 on ports 5433 and 6380

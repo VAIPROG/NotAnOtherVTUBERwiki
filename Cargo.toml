@@ -26,9 +26,9 @@ members = [
 version = "0.7.0"
 edition = "2024"
 rust-version = "1.98.0"
-authors = ["Vadim Khristenko <vadim@vai-rice.space>"]
+authors = ["VAI_PROG (Vadim) <vadim@vai-rice.space>"]
 license = "AGPL-3.0-or-later"
-repository = "https://github.com/Vadim-Khristenko/NotAnOtherVTUBERwiki"
+repository = "https://github.com/VAIPROG/NotAnOtherVTUBERwiki"
 homepage = "https://filian.wiki"
 # Nothing here goes to crates.io: the engine ships as a binary and a container.
 publish = false

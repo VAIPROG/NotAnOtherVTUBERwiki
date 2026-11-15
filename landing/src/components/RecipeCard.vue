@@ -89,7 +89,7 @@ const strokes = ["M1 6 C 18 3.5, 36 7.5, 55 5 S 88 3.8, 99 6.2", "M1 5 C 22 7, 4
 
       <p class="note">
         {{ t("recipe.note") }}
-        <a href="https://github.com/Vadim-Khristenko/NotAnOtherVTUBERwiki/blob/dev/docs/ROADMAP.md">{{ t("roadmap.full") }} ↗</a>
+        <a href="https://github.com/VAIPROG/NotAnOtherVTUBERwiki/blob/dev/docs/ROADMAP.md">{{ t("roadmap.full") }} ↗</a>
       </p>
     </article>
   </section>

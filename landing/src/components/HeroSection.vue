@@ -37,7 +37,7 @@ function hop(e: PointerEvent) {
           <span class="eq" :class="{ on: radio.playing }" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           {{ t("hero.cta_radio") }}
         </button>
-        <a class="plain" href="https://github.com/Vadim-Khristenko/NotAnOtherVTUBERwiki">{{ t("hero.cta_code") }} ↗</a>
+        <a class="plain" href="https://github.com/VAIPROG/NotAnOtherVTUBERwiki">{{ t("hero.cta_code") }} ↗</a>
       </div>
       <p class="hint js-only">{{ t("hero.hint") }}</p>
     </div>

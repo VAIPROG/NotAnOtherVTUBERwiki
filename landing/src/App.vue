@@ -46,7 +46,7 @@ onMounted(() => {
   if (new URLSearchParams(location.search).has("snack")) { toast(t("egg.snack")); confetti(["snack", "heart"]); }
   console.log("%cFilianWIKI", "color:#ff2d7a;font-weight:900;font-size:20px");
   console.log("%cFan project. Not affiliated with Filian, not part of any ARG.", "color:#a366ff");
-  console.log("Code: https://github.com/Vadim-Khristenko/NotAnOtherVTUBERwiki  ·  try snack()");
+  console.log("Code: https://github.com/VAIPROG/NotAnOtherVTUBERwiki  ·  try snack()");
   console.warn("Security, not a joke: if anyone tells you to paste something here for emotes, a giveaway or a mod role, they are stealing your account. We will never ask you to do that.");
 });
 </script>

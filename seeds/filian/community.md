@@ -1,4 +1,4 @@
-<!-- FilianWIKI seed content. (c) Vadim Khristenko, all rights reserved. Read for inspiration, reuse as is only with written permission. -->
+<!-- FilianWIKI seed content. (c) VAI_PROG (Vadim), all rights reserved. Read for inspiration, reuse as is only with written permission. -->
 # Community
 
 Watch parties, art jams and community projects, organized by Snackers and kept up to date by mods and editors.

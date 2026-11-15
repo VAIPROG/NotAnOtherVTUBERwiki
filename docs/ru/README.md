@@ -174,7 +174,7 @@ Markdown вместо вики-разметки, настоящие скины, 
 Требования: Rust 1.98 (edition 2024), Docker с compose, Bun 1.4.2 или новее, sqlx-cli.
 
 ```bash
-git clone https://github.com/Vadim-Khristenko/NotAnOtherVTUBERwiki.git
+git clone https://github.com/VAIPROG/NotAnOtherVTUBERwiki.git
 cd NotAnOtherVTUBERwiki
 
 # 1. Запустить PostgreSQL 18 и Valkey 9 на портах 5433 и 6380

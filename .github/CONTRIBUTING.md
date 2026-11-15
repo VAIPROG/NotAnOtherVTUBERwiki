@@ -58,7 +58,7 @@ Open beta. The engine runs, and FilianWIKI is open at
 ## Getting set up
 
 ```bash
-git clone https://github.com/Vadim-Khristenko/NotAnOtherVTUBERwiki.git
+git clone https://github.com/VAIPROG/NotAnOtherVTUBERwiki.git
 cd NotAnOtherVTUBERwiki
 
 docker compose up -d            # PostgreSQL 18 and Valkey 9

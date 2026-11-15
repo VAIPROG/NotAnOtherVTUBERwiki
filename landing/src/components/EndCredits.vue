@@ -41,7 +41,7 @@ const outro = computed(() => reducedMotion() || progress.value > 0.58);
           <p v-html="t('credits.vai')"></p>
           <p v-html="t('credits.akane')"></p>
         </div>
-        <p class="links"><a href="https://vai-rice.space">vai-rice.space</a> <a href="https://github.com/Vadim-Khristenko">GitHub</a> <a href="https://git.vai-rice.space/VAI_PROG">git.vai-rice.space</a></p>
+        <p class="links"><a href="https://vai-rice.space">vai-rice.space</a> <a href="https://github.com/VAIPROG">GitHub</a> <a href="https://git.vai-rice.space/VAI_PROG">git.vai-rice.space</a></p>
       </div>
     </div>
   </section>

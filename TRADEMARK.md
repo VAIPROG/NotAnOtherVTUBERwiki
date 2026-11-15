@@ -2,7 +2,7 @@
 
 ## What is protected
 
-The following are trademarks of Vadim Khristenko and are not covered by
+The following are trademarks of VAI_PROG (Vadim) and are not covered by
 the AGPL, by the Skin, Template and Plugin Exception, or by any other
 license in this repository:
 

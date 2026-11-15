@@ -1,4 +1,4 @@
-<!-- FilianWIKI seed content. (c) Vadim Khristenko, all rights reserved. Read for inspiration, reuse as is only with written permission. -->
+<!-- FilianWIKI seed content. (c) VAI_PROG (Vadim), all rights reserved. Read for inspiration, reuse as is only with written permission. -->
 # About FilianWIKI
 
 FilianWIKI is a wiki about Filian and her community, written by Snackers for Snackers: the streams, the lore, the characters, the running jokes, the clips and the fan art, all in one place you can search and link to.

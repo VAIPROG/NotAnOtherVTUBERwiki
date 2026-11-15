@@ -1,4 +1,4 @@
-<!-- FilianWIKI seed content. (c) Vadim Khristenko, all rights reserved. Read for inspiration, reuse as is only with written permission. -->
+<!-- FilianWIKI seed content. (c) VAI_PROG (Vadim), all rights reserved. Read for inspiration, reuse as is only with written permission. -->
 # Terms of use
 
 FilianWIKI (beta.filian.wiki) is a fan wiki about Filian and her community, written by its readers. It is not affiliated with Filian, not endorsed by her, and not part of any ARG. "The administration" below means the wiki's administrators.

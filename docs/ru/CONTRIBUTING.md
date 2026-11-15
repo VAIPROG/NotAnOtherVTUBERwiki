@@ -58,7 +58,7 @@
 ## Как всё поднять
 
 ```bash
-git clone https://github.com/Vadim-Khristenko/NotAnOtherVTUBERwiki.git
+git clone https://github.com/VAIPROG/NotAnOtherVTUBERwiki.git
 cd NotAnOtherVTUBERwiki
 
 docker compose up -d            # PostgreSQL 18 и Valkey 9

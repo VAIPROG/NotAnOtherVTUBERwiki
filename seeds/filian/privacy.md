@@ -1,4 +1,4 @@
-<!-- FilianWIKI seed content. (c) Vadim Khristenko, all rights reserved. Read for inspiration, reuse as is only with written permission. -->
+<!-- FilianWIKI seed content. (c) VAI_PROG (Vadim), all rights reserved. Read for inspiration, reuse as is only with written permission. -->
 # Privacy policy
 
 FilianWIKI (beta.filian.wiki) is a fan wiki made by the Snackers community. It is not affiliated with Filian, not run by her, and not part of any ARG. "We" and "the administration" below mean the wiki's administrators.

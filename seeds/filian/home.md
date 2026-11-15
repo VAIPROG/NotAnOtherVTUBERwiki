@@ -1,4 +1,4 @@
-<!-- FilianWIKI seed content. (c) Vadim Khristenko, all rights reserved. Read for inspiration, reuse as is only with written permission. -->
+<!-- FilianWIKI seed content. (c) VAI_PROG (Vadim), all rights reserved. Read for inspiration, reuse as is only with written permission. -->
 # Welcome to FilianWIKI
 
 The fan wiki of the Snackers, the community around Filian. Stream lore, running jokes, VOD indexes and community projects live here, written by the people who watch.
