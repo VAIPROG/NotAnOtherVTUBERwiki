@@ -28,6 +28,7 @@ That is the whole document. The rest is the precise wording.
 | `.github/assets/FILIAN_WIKI_BANNER.png` | Repository banner, 1920 x 1080 | Human made by just.call.me.l (Discord, SnackersHQ) |
 | `.github/assets/filian-ascii.txt` | ASCII art | Human made |
 | All `.rs`, `.ts`, `.vue`, `.sql`, `.toml` files | The engine | Humans |
+| `skins/snackers/banners/` | Telegram welcome, search and security illustrations, 1500 × 500, based on `.github/assets/FILIAN.png` | AI generated |
 | `skins/snackers/favicon/` icon pack (ico, png, svg, manifest) | FilianWIKI brand icons | AI generated |
 | `skins/snackers/_brand.html` header mark | FilianWIKI brand mark in the header | Human made by just.call.me.l |
 

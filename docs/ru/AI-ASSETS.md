@@ -29,6 +29,7 @@
 | `.github/assets/FILIAN_WIKI_BANNER.png` | Баннер репозитория, 1920 x 1080 | Сделан человеком: just.call.me.l (Discord, SnackersHQ) |
 | `.github/assets/filian-ascii.txt` | ASCII-арт | Сделан людьми |
 | Все файлы `.rs`, `.ts`, `.vue`, `.sql`, `.toml` | Сам движок | Люди |
+| `skins/snackers/banners/` | Иллюстрации для меню, поиска и безопасности в Telegram, 1500 × 500, по мотивам `.github/assets/FILIAN.png` | ИИ-генерация |
 | Набор иконок `skins/snackers/favicon/` (ico, png, svg, manifest) | Фирменные иконки FilianWIKI | ИИ-генерация |
 
 Если ассет сгенерирован ИИ, с ИИ-ассистированием или сделан человеком, в таблице так и написано. Новые ассеты попадают сюда с той

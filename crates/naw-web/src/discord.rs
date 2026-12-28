@@ -321,7 +321,6 @@ async fn command(state: &AppState, interaction: &naw_discord::Interaction) -> Va
                 &origin,
                 &lang,
                 interaction.option("query").unwrap_or(""),
-                Platform::Discord,
             )
             .await;
             let buttons: Vec<_> = result
@@ -329,7 +328,13 @@ async fn command(state: &AppState, interaction: &naw_discord::Interaction) -> Va
                 .into_iter()
                 .map(|(label, url)| naw_discord::link_button(&label, &url))
                 .collect();
-            naw_discord::ephemeral(&result.body, &buttons)
+            let body = result
+                .entries
+                .iter()
+                .map(|r| r.to(Platform::Discord))
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            naw_discord::ephemeral(&body, &buttons)
         }
         "link" => {
             let code = interaction.option("code").unwrap_or("");

@@ -41,6 +41,9 @@ Send `/search Filian` in a private Telegram chat with the wiki bot, or choose
 Discord reply. The bot shows up to three published articles with excerpts and
 links. Use `/lang` to change the search language. No linked account is required.
 
+In a private Telegram chat, use `/start` to open the menu or `/security` for
+two-factor setup and advice on unexpected sign-in requests.
+
 <details>
 <summary><b>Show the ASCII art</b> (it is wide, so it hides by default)</summary>
 

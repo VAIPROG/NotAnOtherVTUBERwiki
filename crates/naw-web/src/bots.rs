@@ -305,7 +305,16 @@ pub(crate) async fn send_to_user(
                 }]]
             })
             .unwrap_or_default();
-        match bot.client.send(chat, &body, &rows).await {
+        let delivery = match key {
+            "ops_errors" | "ops_slow" | "ops_new_errors" => {
+                let table = text(state, &lang, &format!("tg_{key}"), args, Platform::Telegram);
+                bot.client
+                    .send_formatted(chat, &table, &naw_bots::rich_to_basic_html(&body), &rows)
+                    .await
+            }
+            _ => bot.client.send(chat, &body, &rows).await,
+        };
+        match delivery {
             Ok(()) => {
                 sent = true;
                 log(state, user_id, kind, "telegram", None).await;

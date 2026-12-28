@@ -1,6 +1,6 @@
-//! A skin's stylesheets, scripts and fonts, served with a content hash.
+//! A skin's stylesheets, scripts, fonts and banners, served with a content hash.
 //!
-//! A skin may ship `styles/`, `scripts/` and `fonts/` next to its templates.
+//! A skin may ship `styles/`, `scripts/`, `fonts/` and `banners/` next to its templates.
 //! They load with the templates and reload with them; a file the active
 //! skin does not have comes from the default skin, as templates do. Each
 //! file gets a short SHA-256, so a page can link `?v=<hash>` and the file
@@ -18,7 +18,7 @@ use axum::body::Bytes;
 use sha2::{Digest, Sha256};
 
 /// The folders a skin may ship assets in.
-pub const FOLDERS: [&str; 3] = ["styles", "scripts", "fonts"];
+pub const FOLDERS: [&str; 4] = ["styles", "scripts", "fonts", "banners"];
 
 /// Largest single asset, and all of a skin's assets together.
 const FILE_MAX: u64 = 5 * 1024 * 1024;
@@ -133,6 +133,7 @@ fn content_type(name: &str) -> Option<&'static str> {
         "json" | "map" => "application/json",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
+        "jpg" | "jpeg" => "image/jpeg",
         "svg" => "image/svg+xml",
         _ => return None,
     })
@@ -161,6 +162,23 @@ mod tests {
         std::fs::create_dir_all(dir.join("scripts")).expect("dir");
         std::fs::create_dir_all(dir.join("styles")).expect("dir");
         dir
+    }
+
+    #[test]
+    fn banners_are_versioned_and_optional() {
+        let dir = temp_skin("banner");
+        let path = dir.to_str().expect("path");
+        assert!(Assets::load(path, path).url("banners/search.jpg").is_none());
+        std::fs::create_dir_all(dir.join("banners")).expect("folder");
+        std::fs::write(dir.join("banners/search.jpg"), b"photo").expect("fixture");
+        let assets = Assets::load(path, path);
+        let photo = assets.get("banners/search.jpg").expect("banner");
+        assert_eq!(photo.content_type, "image/jpeg");
+        assert!(photo.gzip.is_none());
+        assert_eq!(
+            assets.url("banners/search.jpg"),
+            Some(format!("/skin/a/banners/search.jpg?v={}", photo.hash))
+        );
     }
 
     #[test]

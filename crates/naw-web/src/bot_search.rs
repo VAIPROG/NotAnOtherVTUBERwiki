@@ -1,13 +1,13 @@
 //! Public article search for private chats and ephemeral replies.
 use std::time::Duration;
 
-use naw_bots::Platform;
+use naw_bots::card::Rich;
 use naw_core::state::AppState;
 
 use crate::{api, bots, pages, resolve};
 
 pub(crate) struct Reply {
-    pub body: String,
+    pub entries: Vec<Rich>,
     pub links: Vec<(String, String)>,
 }
 
@@ -37,10 +37,9 @@ pub(crate) async fn search(
     origin: &str,
     lang: &str,
     raw: &str,
-    platform: Platform,
 ) -> Reply {
     let plain = |key| Reply {
-        body: bots::text(state, lang, key, &[], platform),
+        entries: vec![bots::rich(state, lang, key, &[])],
         links: vec![],
     };
     let Some(wiki) = wiki else {
@@ -63,7 +62,7 @@ pub(crate) async fn search(
         &format!("/search?q={}", pages::urlencode(query)),
     );
     let mut reply = Reply {
-        body: String::new(),
+        entries: Vec::new(),
         links: Vec::new(),
     };
     // Leave room for readers and finish before Discord's interaction deadline.
@@ -74,17 +73,16 @@ pub(crate) async fn search(
     let lookup = api::article_hits(&state.db, wiki.id, query, locale, false, 3, 0);
     match tokio::time::timeout(Duration::from_millis(1200), lookup).await {
         Ok(Ok(hits)) if hits.is_empty() => {
-            reply.body = bots::text(state, lang, "search_empty", &[("query", query)], platform)
+            reply
+                .entries
+                .push(bots::rich(state, lang, "search_empty", &[("query", query)]))
         }
         Ok(Ok(hits)) => {
             for (i, hit) in hits.into_iter().enumerate() {
                 let title = excerpt(&hit.title, 55);
                 let snippet = excerpt(&hit.snippet, 135);
                 let number = (i + 1).to_string();
-                if i > 0 {
-                    reply.body.push_str("\n\n");
-                }
-                reply.body.push_str(&bots::text(
+                reply.entries.push(bots::rich(
                     state,
                     lang,
                     "search_hit",
@@ -93,7 +91,6 @@ pub(crate) async fn search(
                         ("title", &title),
                         ("snippet", &snippet),
                     ],
-                    platform,
                 ));
                 let link = absolute(
                     origin,
@@ -106,7 +103,7 @@ pub(crate) async fn search(
                     .push((format!("{number} · {}", excerpt(&hit.title, 30)), link));
             }
         }
-        _ => reply.body = plain("search_busy").body,
+        _ => reply.entries = plain("search_busy").entries,
     }
     if all.len() <= 512 {
         reply

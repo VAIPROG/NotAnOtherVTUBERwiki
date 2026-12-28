@@ -107,6 +107,18 @@ pub struct CallbackQuery {
     pub data: Option<String>,
 }
 
+fn section_html(card: &naw_bots::card::Card, banner: Option<&str>) -> String {
+    let mut html = String::new();
+    if let Some(url) = banner.filter(|url| url.starts_with("https://")) {
+        html.push_str(&format!(
+            r#"<img src="{}"/>"#,
+            naw_bots::escape_telegram(url)
+        ));
+    }
+    html.push_str(&card.telegram_rich());
+    html
+}
+
 impl Client {
     pub fn new(token: &str) -> Self {
         let http = reqwest::Client::builder()
@@ -180,22 +192,45 @@ impl Client {
 
     /// Sends rich HTML to a chat, with buttons in rows under it.
     pub async fn send(&self, chat_id: i64, html: &str, rows: &[Vec<Button>]) -> Result<(), Error> {
+        self.send_formatted(chat_id, html, &naw_bots::rich_to_basic_html(html), rows)
+            .await
+    }
+
+    /// A separate basic message preserves tabular data on older Bot API servers.
+    pub async fn send_formatted(
+        &self,
+        chat_id: i64,
+        rich: &str,
+        basic: &str,
+        rows: &[Vec<Button>],
+    ) -> Result<(), Error> {
         let keyboard: Vec<Vec<Value>> = rows
             .iter()
             .map(|row| row.iter().filter_map(Button::json).collect::<Vec<_>>())
             .filter(|row| !row.is_empty())
             .collect();
         let markup = (!keyboard.is_empty()).then(|| json!({ "inline_keyboard": keyboard }));
-        self.send_both(chat_id, html, &naw_bots::rich_to_basic_html(html), markup)
-            .await
+        self.send_both(chat_id, rich, basic, markup).await
     }
 
     /// Sends a card: rich where it works, basic HTML where not, its buttons
     /// in their styles either way.
     pub async fn send_card(&self, chat_id: i64, card: &naw_bots::card::Card) -> Result<(), Error> {
+        self.send_section(chat_id, card, None).await
+    }
+
+    /// A skin may supply a public header photo. The basic message contains
+    /// the same information and keyboard without any external media.
+    pub async fn send_section(
+        &self,
+        chat_id: i64,
+        card: &naw_bots::card::Card,
+        banner: Option<&str>,
+    ) -> Result<(), Error> {
+        let rich = section_html(card, banner);
         self.send_both(
             chat_id,
-            &card.telegram_rich(),
+            &rich,
             &card.telegram_basic(),
             card.telegram_keyboard(),
         )
@@ -233,10 +268,12 @@ impl Client {
                     );
                     self.rich.store(BASIC, Ordering::Relaxed);
                 }
-                Err(err) => {
+                Err(Error::Other(detail)) if detail.starts_with("sendRichMessage: 400 ") => {
                     // Markup the rich parser refused: send the plain version once.
-                    tracing::warn!(error = %err, "a rich message was refused, sending it as basic HTML");
+                    tracing::warn!("a rich message was refused, sending it as basic HTML");
                 }
+                // Do not duplicate a possibly delivered message on a transport error.
+                Err(err) => return Err(err),
             }
         }
         let mut body = json!({
@@ -303,6 +340,23 @@ pub fn command(text: &str) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_banner_is_only_part_of_the_rich_version() {
+        use naw_bots::card::{Card, Rich};
+        let card = Card::default().heading(Rich::plain("<Wiki>"));
+        let url = "https://wiki.test/cover.jpg?v=a&x=b";
+        assert_eq!(
+            section_html(&card, Some(url)),
+            r#"<img src="https://wiki.test/cover.jpg?v=a&amp;x=b"/><h3>&lt;Wiki&gt;</h3>"#
+        );
+        assert_eq!(
+            section_html(&card, Some("http://localhost/banner")),
+            card.telegram_rich()
+        );
+        assert_eq!(section_html(&card, None), card.telegram_rich());
+        assert!(!card.telegram_basic().contains("<img"));
+    }
 
     #[test]
     fn a_command_loses_the_bot_name_and_keeps_its_argument() {

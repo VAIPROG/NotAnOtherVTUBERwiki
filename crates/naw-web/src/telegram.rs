@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use naw_bots::Platform;
+use naw_bots::card::{Block, Button as CardButton, Card, Rich, Style};
 use naw_telegram::{Button, CallbackQuery, Message};
 use serde_json::json;
 use uuid::Uuid;
@@ -265,15 +266,17 @@ async fn set_commands(state: &AppState, bot: &TelegramBot) {
         .chain(std::iter::once(None))
     {
         let shown = bots::language(state, lang);
-        let commands: Vec<(String, String)> = ["search", "link", "unlink", "reset", "lang", "help"]
-            .iter()
-            .map(|c| {
-                (
-                    c.to_string(),
-                    bots::label(state, &shown, &format!("command_{c}")),
-                )
-            })
-            .collect();
+        let commands: Vec<(String, String)> = [
+            "search", "security", "link", "unlink", "reset", "lang", "help",
+        ]
+        .iter()
+        .map(|c| {
+            (
+                c.to_string(),
+                bots::label(state, &shown, &format!("command_{c}")),
+            )
+        })
+        .collect();
         if let Err(err) = bot.client.set_commands(&commands, lang).await {
             tracing::warn!(error = %err, "could not set the bot's commands");
         }
@@ -366,25 +369,40 @@ async fn handle(state: &AppState, bot: &TelegramBot, message: Message) {
     let settings_url = format!("{origin}/settings");
     let t =
         |key: &str, args: &[(&str, &str)]| bots::text(state, &lang, key, args, Platform::Telegram);
+    let label = |key| bots::label(state, &lang, key);
+    let rich = |key| bots::rich(state, &lang, key, &[]);
+    let nav = |key, action| CardButton::callback(label(key), action);
     let mut rows: Vec<Vec<Button>> = Vec::new();
     let reply = match cmd.as_str() {
         "/search" => {
-            let result = crate::bot_search::search(
-                state,
-                site.as_ref(),
-                &origin,
-                &lang,
-                &arg,
-                Platform::Telegram,
-            )
-            .await;
-            rows.extend(
-                result
-                    .links
-                    .into_iter()
-                    .map(|(label, url)| vec![Button::Url { label, url }]),
-            );
-            result.body
+            let result =
+                crate::bot_search::search(state, site.as_ref(), &origin, &lang, &arg).await;
+            let mut card = Card::default().heading(rich("tg_search"));
+            for entry in result.entries {
+                card = card.text(entry);
+            }
+            for (label, url) in result.links {
+                card = card.row(vec![CardButton::url(label, url)]);
+            }
+            card = card.row(vec![nav("tg_home", "menu:home")]);
+            return section(state, bot, chat_id, &origin, "search", card).await;
+        }
+        "/security" => {
+            let card = Card::default()
+                .heading(rich("tg_security"))
+                .text(rich("tg_security_intro"))
+                .block(Block::List(vec![rich("tg_app"), rich("tg_codes")]))
+                .block(Block::Details {
+                    summary: rich("tg_unknown"),
+                    body: rich("tg_response"),
+                })
+                .footer(rich("tg_safety"))
+                .row(vec![
+                    CardButton::url(label("tg_manage"), format!("{settings_url}/two-factor"))
+                        .styled(Style::Primary),
+                ])
+                .row(vec![nav("tg_home", "menu:home")]);
+            return section(state, bot, chat_id, &origin, "security", card).await;
         }
         // `/link <code>` is the same as following the button, for when the
         // t.me link does not open the app.
@@ -439,24 +457,85 @@ async fn handle(state: &AppState, bot: &TelegramBot, message: Message) {
                 )
             }
         }
-        _ => match &account {
-            Some((_, username)) => t("help_linked", &[("wiki", &wiki), ("user", username)]),
-            None => {
-                rows.push(vec![Button::Url {
-                    label: bots::label(state, &lang, "open_settings"),
-                    url: format!("{settings_url}#s-telegram"),
-                }]);
-                t("help", &[("wiki", &wiki), ("settings_url", &settings_url)])
-            }
-        },
+        _ => {
+            let greeting = match account {
+                Some((_, username)) => {
+                    bots::rich(state, &lang, "tg_linked", &[("user", &username)])
+                }
+                None => rich("tg_welcome"),
+            };
+            let card = Card::default()
+                .heading(Rich::plain(wiki))
+                .text(greeting)
+                .block(Block::Quote(rich("tg_tip")))
+                .block(Block::Details {
+                    summary: rich("tg_commands"),
+                    body: rich("tg_guide"),
+                })
+                .row(vec![
+                    nav("tg_search", "menu:search").styled(Style::Primary),
+                    nav("tg_security", "menu:security"),
+                ])
+                .row(vec![
+                    CardButton::url(label("open_settings"), format!("{settings_url}#s-telegram")),
+                    nav("tg_language", "menu:language"),
+                ]);
+            return section(state, bot, chat_id, &origin, "welcome", card).await;
+        }
     };
     if let Err(err) = bot.client.send(chat_id, &reply, &rows).await {
         tracing::warn!(error = %err, "the bot could not answer");
     }
 }
 
-/// A pressed language button.
+async fn section(
+    state: &AppState,
+    bot: &TelegramBot,
+    chat_id: i64,
+    origin: &str,
+    name: &str,
+    card: Card,
+) {
+    let banner = state
+        .skin
+        .current()
+        .assets
+        .url(&format!("banners/{name}.jpg"))
+        .map(|path| format!("{origin}{path}"));
+    if let Err(err) = bot
+        .client
+        .send_section(chat_id, &card, banner.as_deref())
+        .await
+    {
+        tracing::warn!(error=%err,"could not send a Telegram section");
+    }
+}
+
+// Keep account-changing commands and arbitrary arguments out of callbacks.
+fn menu_command(data: &str) -> Option<&'static str> {
+    match data {
+        "menu:home" => Some("/help"),
+        "menu:language" => Some("/lang"),
+        "menu:security" => Some("/security"),
+        "menu:search" => Some("/search"),
+        _ => None,
+    }
+}
+
+/// A pressed menu or language button.
 async fn callback(state: &AppState, bot: &TelegramBot, query: CallbackQuery) {
+    if let Some(command) = query.data.as_deref().and_then(menu_command) {
+        let _ = bot.client.answer_callback(&query.id, "").await;
+        if let Some(mut message) = query.message
+            && message.chat.kind == "private"
+            && message.chat.id == query.from.id
+        {
+            message.text = Some(command.to_string());
+            message.from = Some(query.from);
+            handle(state, bot, message).await;
+        }
+        return;
+    }
     let Some(code) = query.data.as_deref().and_then(|d| d.strip_prefix("lang:")) else {
         let _ = bot.client.answer_callback(&query.id, "").await;
         return;
@@ -645,6 +724,46 @@ pub(crate) async fn reset_for(
 mod db_tests {
     use super::*;
     use sqlx::PgPool;
+
+    #[test]
+    fn monitoring_tables_escape_values_in_both_languages() {
+        let catalog =
+            naw_core::i18n::Catalog::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales"))
+                .expect("catalog");
+        for lang in ["en", "ru"] {
+            let template = catalog.render(lang, "bot.tg_ops_errors", &[]);
+            let html = naw_bots::render(
+                &template,
+                &[
+                    ("wiki", "<wiki>"),
+                    ("count", "5"),
+                    ("total", "32"),
+                    ("share", "15.6"),
+                    ("minutes", "5"),
+                    ("pool_timeouts", "2"),
+                    ("where", "page & diff"),
+                ],
+                Platform::Telegram,
+            );
+            assert!(html.contains("<table") && html.contains("5 / 32"));
+            assert!(html.contains("&lt;wiki&gt;") && html.contains("page &amp; diff"));
+            assert!(!html.contains('{'));
+        }
+    }
+
+    #[test]
+    fn menu_callbacks_only_open_read_only_sections() {
+        assert_eq!(menu_command("menu:search"), Some("/search"));
+        assert_eq!(menu_command("menu:security"), Some("/security"));
+        for data in [
+            "menu:reset",
+            "menu:link 123",
+            "menu:unlink",
+            "menu:language ru",
+        ] {
+            assert!(menu_command(data).is_none());
+        }
+    }
 
     async fn user(db: &PgPool, name: &str) -> Uuid {
         let id = Uuid::new_v4();
