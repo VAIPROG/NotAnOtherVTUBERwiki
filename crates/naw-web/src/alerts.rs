@@ -102,6 +102,7 @@ fn check() -> Vec<Finding> {
                 ),
                 ("minutes", WINDOW_MINUTES.to_string()),
                 ("where", top),
+                ("pool_timeouts", all.pool_timeouts.to_string()),
             ],
         });
     }
@@ -116,6 +117,7 @@ fn check() -> Vec<Finding> {
                     ("p50", format!("{:.0}", readers.percentile(0.5))),
                     ("p95", format!("{p95:.0}")),
                     ("p99", format!("{:.0}", readers.percentile(0.99))),
+                    ("pool_timeouts", readers.pool_timeouts.to_string()),
                     ("minutes", WINDOW_MINUTES.to_string()),
                 ],
             });

@@ -46,6 +46,8 @@ const KEEP_ERRORS_DAYS: i32 = 14;
 pub(crate) struct Agg {
     pub requests: u32,
     pub server_errors: u32,
+    /// In-memory only, for the rolling alert window.
+    pub pool_timeouts: u32,
     pub client_errors: u32,
     pub hist: [u32; BUCKETS],
     pub sum_ms: u64,
@@ -68,6 +70,7 @@ impl Agg {
     pub(crate) fn merge(&mut self, other: &Agg) {
         self.requests += other.requests;
         self.server_errors += other.server_errors;
+        self.pool_timeouts += other.pool_timeouts;
         self.client_errors += other.client_errors;
         for (mine, theirs) in self.hist.iter_mut().zip(other.hist.iter()) {
             *mine += theirs;
@@ -274,13 +277,15 @@ pub(crate) fn in_flight() -> i64 {
 }
 
 /// Counts one finished request.
-pub(crate) fn record(method: &str, path: &str, status: u16, elapsed_ms: u128) {
+pub(crate) fn record(method: &str, path: &str, status: u16, elapsed_ms: u128, pool_timeout: bool) {
     let ms = u32::try_from(elapsed_ms).unwrap_or(u32::MAX);
     let group = group(method, path);
     if let Ok(mut current) = CURRENT.lock() {
         roll(&mut current, now_minute());
         if let Some(minute) = current.as_mut() {
-            minute.groups.entry(group).or_default().add(status, ms);
+            let agg = minute.groups.entry(group).or_default();
+            agg.add(status, ms);
+            agg.pool_timeouts += u32::from(pool_timeout);
         }
     }
 }
@@ -589,7 +594,9 @@ mod tests {
         let mut a = agg_of(&[10, 20]);
         let mut b = agg_of(&[30]);
         b.add(503, 5);
+        b.pool_timeouts = 1;
         a.merge(&b);
+        assert_eq!(a.pool_timeouts, 1);
         assert_eq!((a.requests, a.server_errors, a.max_ms), (4, 1, 30));
         assert_eq!(a.hist.iter().sum::<u32>(), 4);
     }

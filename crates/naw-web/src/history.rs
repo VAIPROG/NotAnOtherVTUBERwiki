@@ -212,64 +212,45 @@ async fn load_revision(
     page_id: Uuid,
     revision_id: Uuid,
 ) -> Result<Option<StoredRevision>, AppError> {
-    let row = sqlx::query!(
+    Ok(load_revisions(db, page_id, &[revision_id]).await?.pop())
+}
+
+// Preserve duplicate ids: comparing a revision with itself is valid.
+async fn load_revisions(
+    db: &sqlx::PgPool,
+    page_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<StoredRevision>, AppError> {
+    let rows = sqlx::query!(
         r#"
         SELECT r.id AS "id!", r.body_md AS "body_md!", r.summary, r.is_minor AS "is_minor!",
                r.created_at AS "created_at!", u.username AS "author?",
                r.review_status AS "review_status!", r.author_id,
                r.imported_author, r.imported_from
-        FROM revisions r
+        FROM unnest($1::uuid[]) requested(id) JOIN revisions r ON r.id = requested.id
         LEFT JOIN users u ON u.id = r.author_id
-        WHERE r.id = $1 AND r.page_id = $2
+        WHERE r.page_id = $2 ORDER BY r.created_at, r.id
         "#,
-        revision_id,
+        ids,
         page_id
     )
-    .fetch_optional(db)
+    .fetch_all(db)
     .await?;
-    Ok(row.map(|row| StoredRevision {
-        id: row.id,
-        body_md: row.body_md,
-        review_status: row.review_status,
-        author_id: row.author_id,
-        summary: row.summary,
-        author: row.author.or_else(|| {
-            imported_name(row.imported_author.as_deref(), row.imported_from.as_deref())
-        }),
-        is_minor: row.is_minor,
-        created_at: row.created_at,
-    }))
-}
-
-/// The revision just before or just after `rev` in the page's history.
-async fn neighbour(
-    db: &sqlx::PgPool,
-    page_id: Uuid,
-    rev: &StoredRevision,
-    older: bool,
-) -> Result<Option<Uuid>, AppError> {
-    let id = if older {
-        sqlx::query_scalar!(
-            "SELECT id FROM revisions WHERE page_id = $1 AND (created_at, id) < ($2, $3)
-             ORDER BY created_at DESC, id DESC LIMIT 1",
-            page_id,
-            rev.created_at,
-            rev.id
-        )
-        .fetch_optional(db)
-        .await?
-    } else {
-        sqlx::query_scalar!(
-            "SELECT id FROM revisions WHERE page_id = $1 AND (created_at, id) > ($2, $3)
-             ORDER BY created_at, id LIMIT 1",
-            page_id,
-            rev.created_at,
-            rev.id
-        )
-        .fetch_optional(db)
-        .await?
-    };
-    Ok(id)
+    Ok(rows
+        .into_iter()
+        .map(|row| StoredRevision {
+            id: row.id,
+            body_md: row.body_md,
+            review_status: row.review_status,
+            author_id: row.author_id,
+            summary: row.summary,
+            author: row.author.or_else(|| {
+                imported_name(row.imported_author.as_deref(), row.imported_from.as_deref())
+            }),
+            is_minor: row.is_minor,
+            created_at: row.created_at,
+        })
+        .collect())
 }
 
 /// GET /{slug}/rev/{revision}: an old revision through the live pipeline,
@@ -404,10 +385,11 @@ pub async fn diff(
         .and_then(pages::parse_uuid)
         .unwrap_or(found.revision_id);
 
-    let (Some(mut from), Some(mut to)) = (
-        load_revision(&state.db, found.id, from_id).await?,
-        load_revision(&state.db, found.id, to_id).await?,
-    ) else {
+    // Queue before loading large bodies. No connection is held while waiting.
+    static DIFF_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let permit = DIFF_SLOTS.acquire().await.map_err(|_| AppError::Internal)?;
+    let pair = load_revisions(&state.db, found.id, &[from_id, to_id]).await?;
+    let [from, to] = pair.as_slice() else {
         return Ok(crate::errors::not_found());
     };
     if !crate::review::may_see(&ctx, &from.review_status, from.author_id)
@@ -415,19 +397,37 @@ pub async fn diff(
     {
         return Ok(crate::errors::not_found());
     }
-    // Picked the wrong way round in the history: old on the left regardless.
-    if (from.created_at, from.id) > (to.created_at, to.id) {
-        std::mem::swap(&mut from, &mut to);
-    }
-
-    let computed = diff::diff_bodies(&from.body_md, &to.body_md);
+    // One round trip and one snapshot for all three navigation decisions.
+    let nav = sqlx::query!(
+        r#"SELECT
+            (SELECT id FROM revisions WHERE page_id = $1 AND (created_at, id) < ($2, $3)
+             ORDER BY created_at DESC, id DESC LIMIT 1) AS "older?",
+            (SELECT id FROM revisions WHERE page_id = $1 AND (created_at, id) > ($4, $5)
+             ORDER BY created_at, id LIMIT 1) AS "newer?",
+            (SELECT id FROM revisions WHERE page_id = $1 AND (created_at, id) < ($4, $5)
+             ORDER BY created_at DESC, id DESC LIMIT 1) AS "previous?""#,
+        found.id,
+        from.created_at,
+        from.id,
+        to.created_at,
+        to.id
+    )
+    .fetch_one(&state.db)
+    .await?;
+    let older = nav.older;
+    let newer = nav.newer;
+    let delta = to.body_md.len() as i64 - from.body_md.len() as i64;
+    let one_edit = nav.previous == Some(from.id);
+    let (pair, computed) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let computed = diff::diff_bodies(&pair[0].body_md, &pair[1].body_md);
+        (pair, computed)
+    })
+    .await
+    .map_err(|_| AppError::Internal)?;
+    let (from, to) = (&pair[0], &pair[1]);
     let rows: Vec<minijinja::Value> = computed.rows.iter().map(row_value).collect();
     let hunk_links: Vec<usize> = (1..=computed.hunks.min(HUNK_LINKS_MAX)).collect();
-    let older = neighbour(&state.db, found.id, &from, true).await?;
-    let newer = neighbour(&state.db, found.id, &to, false).await?;
-    let delta = to.body_md.len() as i64 - from.body_md.len() as i64;
-    // One edit can be discussed: the topic keeps the revision and its diff.
-    let one_edit = neighbour(&state.db, found.id, &to, true).await? == Some(from.id);
     let topics: Vec<minijinja::Value> = if one_edit {
         crate::discuss::about_revision(&state, to.id)
             .await?
@@ -466,8 +466,8 @@ pub async fn diff(
                 hunk_links => hunk_links,
                 truncated => computed.truncated,
                 identical => computed.added == 0 && computed.removed == 0,
-                from => revision_head(&from),
-                to => revision_head(&to),
+                from => revision_head(from),
+                to => revision_head(to),
                 delta => delta,
                 // Stepping one edit back pairs the older neighbour with `from`.
                 older_edit => older.map(|id| format!("from={id}&to={}", from.id)),
@@ -706,4 +706,55 @@ pub async fn patrol(
     )
     .await;
     Ok(pages::see_other(&ctx.link(&format!("/{slug}/history"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn diff_reads_both_revisions_in_order_and_keeps_the_page_boundary(db: sqlx::PgPool) {
+        let wiki = Uuid::new_v4();
+        let page = Uuid::new_v4();
+        sqlx::query("INSERT INTO wikis(id,slug,name) VALUES($1,'test','Test')")
+            .bind(wiki)
+            .execute(&db)
+            .await
+            .expect("wiki");
+        sqlx::query(
+            "INSERT INTO pages(id,wiki_id,namespace,slug,title) VALUES($1,$2,'main','test','Test')",
+        )
+        .bind(page)
+        .bind(wiki)
+        .execute(&db)
+        .await
+        .expect("page");
+        let a = Uuid::from_u128(1);
+        let b = Uuid::from_u128(2);
+        sqlx::query(
+            "INSERT INTO revisions(id,page_id,body_md,content_hash)
+             VALUES($1,$3,'old','x'),($2,$3,'new','y')",
+        )
+        .bind(a)
+        .bind(b)
+        .bind(page)
+        .execute(&db)
+        .await
+        .expect("revisions");
+        let pair = load_revisions(&db, page, &[b, a]).await.expect("pair");
+        assert_eq!(pair.iter().map(|r| r.id).collect::<Vec<_>>(), [a, b]);
+        assert_eq!(
+            load_revisions(&db, page, &[a, a])
+                .await
+                .expect("self")
+                .len(),
+            2
+        );
+        assert!(
+            load_revisions(&db, Uuid::new_v4(), &[a, b])
+                .await
+                .expect("wrong page")
+                .is_empty()
+        );
+    }
 }

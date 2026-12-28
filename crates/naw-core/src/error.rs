@@ -20,6 +20,10 @@ pub enum AppError {
     Internal,
 }
 
+/// Internal response marker for the monitoring middleware. Never sent over HTTP.
+#[derive(Clone, Copy)]
+pub struct PoolTimeout;
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         // Details go to the log, never to the response body.
@@ -40,10 +44,34 @@ impl IntoResponse for AppError {
                 (StatusCode::SERVICE_UNAVAILABLE, "cache unavailable")
             }
         };
-        (
+        let mut response = (
             status,
             Json(json!({ "status": status.as_u16(), "message": message })),
         )
-            .into_response()
+            .into_response();
+        if matches!(self, AppError::Database(sqlx::Error::PoolTimedOut)) {
+            response.extensions_mut().insert(PoolTimeout);
+        }
+        response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pool_timeouts_get_the_marker() {
+        for (error, expected) in [
+            (sqlx::Error::PoolTimedOut, true),
+            (sqlx::Error::RowNotFound, false),
+        ] {
+            let response = AppError::Database(error).into_response();
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(
+                response.extensions().get::<PoolTimeout>().is_some(),
+                expected
+            );
+        }
     }
 }

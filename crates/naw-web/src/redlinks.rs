@@ -43,11 +43,12 @@ pub(crate) async fn expand(state: &AppState, ctx: &Ctx, html: String) -> Result<
         sqlx::query!(
         r#"SELECT w.namespace AS "namespace!", w.slug AS "slug!"
            FROM unnest($2::text[], $3::text[]) AS w(namespace, slug)
-           WHERE EXISTS (SELECT 1 FROM pages p
-                         WHERE p.wiki_id = $1 AND p.namespace::text = w.namespace AND p.slug = w.slug
-                           AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL)
-              OR EXISTS (SELECT 1 FROM page_redirects r
-                         WHERE r.wiki_id = $1 AND r.namespace::text = w.namespace AND r.from_slug = w.slug)"#,
+           CROSS JOIN LATERAL (SELECT 1 FROM pages p
+                         WHERE p.wiki_id = $1 AND p.namespace = w.namespace::page_namespace AND p.slug = w.slug
+                           AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL
+                         UNION ALL SELECT 1 FROM page_redirects r
+                         WHERE r.wiki_id = $1 AND r.namespace = w.namespace::page_namespace AND r.from_slug = w.slug
+                         LIMIT 1) AS matched"#,
         ctx.wiki.id,
         &namespaces,
         &slugs

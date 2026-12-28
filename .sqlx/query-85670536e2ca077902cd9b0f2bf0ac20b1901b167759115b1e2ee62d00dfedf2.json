@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n            (SELECT id FROM revisions WHERE page_id = $1 AND (created_at, id) < ($2, $3)\n             ORDER BY created_at DESC, id DESC LIMIT 1) AS \"older?\",\n            (SELECT id FROM revisions WHERE page_id = $1 AND (created_at, id) > ($4, $5)\n             ORDER BY created_at, id LIMIT 1) AS \"newer?\",\n            (SELECT id FROM revisions WHERE page_id = $1 AND (created_at, id) < ($4, $5)\n             ORDER BY created_at DESC, id DESC LIMIT 1) AS \"previous?\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "older?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "newer?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "previous?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "85670536e2ca077902cd9b0f2bf0ac20b1901b167759115b1e2ee62d00dfedf2"
+}

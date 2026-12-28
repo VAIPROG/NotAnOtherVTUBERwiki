@@ -97,7 +97,11 @@ pub async fn layer(mut req: Request<Body>, next: Next) -> Response {
     drop(in_flight);
     let elapsed_ms = started.elapsed().as_millis();
     let status = response.status().as_u16();
-    crate::metrics::record(method.as_str(), &path, status, elapsed_ms);
+    let timed_out = response
+        .extensions()
+        .get::<naw_core::error::PoolTimeout>()
+        .is_some();
+    crate::metrics::record(method.as_str(), &path, status, elapsed_ms, timed_out);
     if status >= 500 {
         crate::metrics::server_error(&id, method.as_str(), &path, status);
     }
