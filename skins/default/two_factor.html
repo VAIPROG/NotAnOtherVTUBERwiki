@@ -81,7 +81,14 @@
     <p class="field-note">{{ t("twofactor.bot_none") }}</p>
     {% elif not chat %}
     <p class="field-note">{{ t("twofactor.bot_link_first") }}</p>
-    <p><a class="button-preview" href="/settings#s-telegram">{{ t("twofactor.bot_link") }}</a></p>
+    <div class="form-actions">
+      {% if telegram_available %}
+      <a class="button-preview" href="/settings#s-telegram">{{ t("twofactor.link_telegram") }}</a>
+      {% endif %}
+      {% if discord_available %}
+      <a class="button-preview" href="/settings#s-discord">{{ t("twofactor.link_discord") }}</a>
+      {% endif %}
+    </div>
     {% else %}
     <p class="field-note">{{ t("twofactor.bot_note") }}</p>
     <form method="post" action="/settings/two-factor/bot/on">

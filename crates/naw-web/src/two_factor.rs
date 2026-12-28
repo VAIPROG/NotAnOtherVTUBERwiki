@@ -539,6 +539,8 @@ pub async fn settings_page(
             bot => m.bot,
             bot_works => m.bot_works(),
             bot_possible => crate::bots::any(),
+            telegram_available => crate::telegram::bot().is_some(),
+            discord_available => crate::discord::bot().is_some(),
             chat => m.chat,
             any_on => m.any_on(),
             codes_left => m.codes_left,

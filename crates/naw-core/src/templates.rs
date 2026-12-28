@@ -312,6 +312,27 @@ mod tests {
     }
 
     #[test]
+    fn two_factor_links_only_to_available_chats() {
+        let mut env = load_templates_with_fallback(&default_skin(), &default_skin(), &locales())
+            .expect("default skin loads");
+        env.add_template("layout.html", "{% block body %}{% endblock %}")
+            .expect("minimal layout");
+        let page = env
+            .get_template("two_factor.html")
+            .expect("two-factor page");
+        for (tg, dc) in [(false, false), (true, false), (false, true), (true, true)] {
+            let html = page
+                .render(minijinja::context! {
+                    lang => "en", mode => "overview", bot => false, chat => false,
+                    bot_possible => tg || dc, telegram_available => tg, discord_available => dc,
+                })
+                .expect("render unlinked account");
+            assert_eq!(html.contains("/settings#s-telegram"), tg);
+            assert_eq!(html.contains("/settings#s-discord"), dc);
+        }
+    }
+
+    #[test]
     fn missing_everywhere_is_still_an_error() {
         let err =
             load_templates_with_fallback("naw-no-such-dir-a", "naw-no-such-dir-b", &locales())
