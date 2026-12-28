@@ -6,6 +6,7 @@
 {% block body %}
 <h1>{{ t("notify.watchlist_title") }}</h1>
 <p class="field-note">{{ t("notify.watchlist_note") }}</p>
+<p><a href="/settings/api/watchlist.json">{{ t("notify.watch_json") }}</a></p>
 {% if items %}
 <ul class="notify-list" role="list">
   {% for w in items %}

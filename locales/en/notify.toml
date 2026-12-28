@@ -1,3 +1,4 @@
+watch_json = "View my watchlist as JSON"
 # English interface messages: the watchlist and notifications.
 #
 # Keys here are asked for as notify.<key>. The file name is the prefix.

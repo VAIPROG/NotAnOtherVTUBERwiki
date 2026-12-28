@@ -1,3 +1,4 @@
+batch = "Look up 1–50 article slugs separated by | in one request. Results follow the input order. Unavailable pages return missing=true."
 title = "Wiki API"
 lede = "An open, read-only API: articles, history, search and recent changes as JSON. For bots, widgets, apps and whatever else you think of."
 fact_read = "Read-only"

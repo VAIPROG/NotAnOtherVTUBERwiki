@@ -324,6 +324,8 @@ fn routes(state: AppState) -> Router {
         .route("/drafts/review/{id}/withdraw", post(review::withdraw))
         .route("/api/complete", get(complete::complete))
         .route("/api", get(api::docs))
+        .route("/settings/api/watchlist.json", get(api::account_watches))
+        .route("/api/v1/query", get(api::batch))
         .route("/api/v1", get(api::index))
         .route("/api/v1/openapi.json", get(api::openapi))
         .route("/api/v1/pages", get(api::list))

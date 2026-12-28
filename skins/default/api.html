@@ -22,6 +22,7 @@
 <table class="api-endpoints">
   <thead><tr><th>{{ t("api.col_path") }}</th><th>{{ t("api.col_what") }}</th><th>{{ t("api.col_params") }}</th></tr></thead>
   <tbody>
+    <tr><td><a href="{{ api_base }}/query?titles={{ api_sample }}%7Chistory"><code>/query</code></a></td><td>{{ t("api.batch") }}</td><td><code>titles</code>, <code>locale</code></td></tr>
     <tr><td><code>GET /</code></td><td>{{ t("api.ep_index") }}</td><td></td></tr>
     <tr><td><code>GET /pages</code></td><td>{{ t("api.ep_pages") }}</td><td><code>ns</code> <code>locale</code> <code>limit</code> <code>after</code></td></tr>
     <tr><td><code>GET /pages/{path}</code></td><td>{{ t("api.ep_page") }}</td><td><code>locale</code> <code>format=markdown|html|both</code></td></tr>

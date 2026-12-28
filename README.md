@@ -44,6 +44,32 @@ links. Use `/lang` to change the search language. No linked account is required.
 In a private Telegram chat, use `/start` to open the menu or `/security` for
 two-factor setup and advice on unexpected sign-in requests.
 
+### Run your own wiki
+
+Keep `skin_dir = "skins/default"` for the neutral interface. A custom skin can
+replace individual translations in `skins/<name>/messages/en.toml`, for example
+`"bot.tg_tip" = "Try /search astronomy"`. Use quoted keys and keep all placeholders.
+Missing keys inherit the base pack. Unknown keys reject a reload, leaving the last
+working skin in place. Telegram reads optional JPEGs from the active skin's
+`banners/` directory (`welcome.jpg`, `search.jpg`, `security.jpg`) over HTTPS.
+
+Start with `naw --turn-some-vibe-on serve` to add a small origin story to the
+standard footer. Omit the flag to keep it hidden. When upgrading, explicitly set
+`auth.reserved_usernames` to include any names protected by your community.
+New installations reserve only admin, moderator, wiki and support.
+
+### Read several articles at once
+
+`GET /api/v1/query?titles=history%7Cscience&locale=en` resolves up to 50 main
+article slugs separated by a pipe. Each item keeps its position, including
+duplicates. Unavailable articles return `missing: true`. The public API needs
+no login. See `/api` and `/api/v1/openapi.json` on your installation.
+
+Signed-in readers can open `/settings/api/watchlist.json` from their watchlist.
+It returns up to 200 watched addresses per page. URL-encode the returned `next`
+value as `after` until it is null. This private route uses the current browser
+session. Never give session cookies to an external application.
+
 <details>
 <summary><b>Show the ASCII art</b> (it is wide, so it hides by default)</summary>
 

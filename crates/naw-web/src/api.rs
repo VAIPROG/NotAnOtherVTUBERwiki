@@ -262,6 +262,7 @@ pub async fn index(
         "docs": crate::seo::absolute(&ctx, "/api"),
         "openapi": format!("{base}/openapi.json"),
         "endpoints": {
+            "query": format!("{base}/query?titles={{slugs}}"),
             "pages": format!("{base}/pages"),
             "page": format!("{base}/pages/{{path}}"),
             "history": format!("{base}/pages/{{path}}/history"),
@@ -271,6 +272,163 @@ pub async fn index(
             "category": format!("{base}/categories/{{key}}"),
         },
     })))
+}
+
+#[derive(Deserialize)]
+pub struct BatchQuery {
+    titles: Option<String>,
+    locale: Option<String>,
+}
+
+fn batch_paths(input: &str) -> Option<Vec<&str>> {
+    let mut paths = Vec::new();
+    for slug in input.split('|') {
+        if paths.len() == 50 || pages::split_path(slug).0 != "main" || !pages::slug_is_valid(slug) {
+            return None;
+        }
+        paths.push(slug);
+    }
+    Some(paths)
+}
+
+type Summary = (String, String, Uuid, DateTime<Utc>);
+
+async fn summaries(
+    db: &sqlx::PgPool,
+    wiki: Uuid,
+    locale: &str,
+    paths: &[&str],
+) -> Result<Vec<Summary>, sqlx::Error> {
+    sqlx::query_as::<_, Summary>(
+        "SELECT slug, title, current_revision_id, updated_at FROM pages
+         WHERE wiki_id = $1 AND namespace = 'main' AND COALESCE(locale, '') = $2
+         AND slug = ANY($3::text[]) AND deleted_at IS NULL AND current_revision_id IS NOT NULL",
+    )
+    .bind(wiki)
+    .bind(locale)
+    .bind(paths)
+    .fetch_all(db)
+    .await
+}
+
+/// Resolve a bounded list in one read, preserving order and repeated paths.
+pub async fn batch(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<BatchQuery>,
+) -> Result<Response, AppError> {
+    let Some(paths) = batch_paths(q.titles.as_deref().unwrap_or_default()) else {
+        return Ok(fail(
+            StatusCode::BAD_REQUEST,
+            "bad_titles",
+            "Supply 1 to 50 article slugs separated by |",
+        ));
+    };
+    let Some(ctx) = context(&state, &headers).await? else {
+        return Ok(not_found("no wiki at this address"));
+    };
+    let Some(locale) = locale_of(&ctx, q.locale.as_deref()) else {
+        return Ok(fail(
+            StatusCode::BAD_REQUEST,
+            "bad_locale",
+            "Use a locale such as en or pt-BR",
+        ));
+    };
+    let rows = summaries(&state.db, ctx.wiki.id, &locale, &paths).await?;
+    let items: Vec<_> = paths.into_iter().map(|path| {
+        match rows.iter().find(|r| r.0 == path) {
+            Some((_,title,revision,updated_at)) => json!({"path":path,"title":title,"revision":revision,"updated_at":updated_at,"url":page_url(&ctx,&locale,path)}),
+            None => json!({"path":path,"missing":true}),
+        }
+    }).collect();
+    Ok(ok(json!({"locale":locale,"items":items})))
+}
+
+// Same-origin account export. Never pass this response through the public CORS/cache helpers.
+fn private_json(status: StatusCode, value: Value) -> Response {
+    (
+        status,
+        [
+            (header::CACHE_CONTROL, "private, no-store"),
+            (header::VARY, "Cookie"),
+        ],
+        Json(value),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct WatchQuery {
+    after: Option<String>,
+}
+
+async fn watched_paths(
+    db: &sqlx::PgPool,
+    user: Uuid,
+    wiki: Uuid,
+    cursor: (&str, &str),
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT namespace::text, slug FROM watches
+         WHERE user_id=$1 AND wiki_id=$2 AND (namespace::text,slug) > ($3,$4)
+         ORDER BY namespace::text, slug LIMIT 201",
+    )
+    .bind(user)
+    .bind(wiki)
+    .bind(cursor.0)
+    .bind(cursor.1)
+    .fetch_all(db)
+    .await
+}
+
+pub async fn account_watches(
+    State(state): State<AppState>,
+    Extension(user): Extension<Option<CurrentUser>>,
+    headers: HeaderMap,
+    Query(query): Query<WatchQuery>,
+) -> Result<Response, AppError> {
+    let Some(user) = user else {
+        return Ok(private_json(
+            StatusCode::UNAUTHORIZED,
+            json!({"error":{"code":"login_required"}}),
+        ));
+    };
+    let Some(ctx) = crate::resolve::context(&state, &headers, Some(&user)).await? else {
+        return Ok(private_json(
+            StatusCode::NOT_FOUND,
+            json!({"error":{"code":"unknown_wiki"}}),
+        ));
+    };
+    let cursor = match query.after.as_deref() {
+        None => ("", ""),
+        Some(value) => match value.split_once(':') {
+            Some((ns, slug)) if !ns.is_empty() && !slug.is_empty() && !value.contains('\0') => {
+                (ns, slug)
+            }
+            _ => {
+                return Ok(private_json(
+                    StatusCode::BAD_REQUEST,
+                    json!({"error":{"code":"bad_cursor"}}),
+                ));
+            }
+        },
+    };
+    let mut rows = watched_paths(&state.db, user.id, ctx.wiki.id, cursor).await?;
+    let next = if rows.len() > 200 {
+        rows.pop();
+        rows.last().map(|(ns, slug)| format!("{ns}:{slug}"))
+    } else {
+        None
+    };
+    let items: Vec<_> = rows
+        .iter()
+        .take(200)
+        .map(|(namespace, slug)| json!({"namespace":namespace,"slug":slug}))
+        .collect();
+    Ok(private_json(
+        StatusCode::OK,
+        json!({"items":items,"next":next}),
+    ))
 }
 
 // ---- GET /api/v1/pages --------------------------------------------------------
@@ -384,7 +542,7 @@ pub async fn raw(
         return Ok(fail(
             StatusCode::BAD_REQUEST,
             "bad_path",
-            "a page path looks like bao-the-whale or template:infobox",
+            "a page path looks like history or template:infobox",
         ));
     }
     let Some(locale) = locale_of(&ctx, q.locale.as_deref()) else {
@@ -443,7 +601,7 @@ pub async fn page(
         return Ok(fail(
             StatusCode::BAD_REQUEST,
             "bad_path",
-            "a page path looks like bao-the-whale or template:infobox",
+            "a page path looks like history or template:infobox",
         ));
     }
     let Some(locale) = locale_of(&ctx, q.locale.as_deref()) else {
@@ -548,7 +706,7 @@ pub async fn history(
         return Ok(fail(
             StatusCode::BAD_REQUEST,
             "bad_path",
-            "a page path looks like bao-the-whale or template:infobox",
+            "a page path looks like history or template:infobox",
         ));
     }
     let Some(locale) = locale_of(&ctx, q.locale.as_deref()) else {
@@ -951,11 +1109,13 @@ pub async fn openapi(
         "servers": [{ "url": crate::seo::absolute(&ctx, "/api/v1") }],
         "paths": {
             "/": get("The wiki and the endpoints", vec![]),
+            "/query": get("Resolve 1–50 article slugs in order. Missing and unpublished pages return missing=true.", vec![
+                json!({"name":"titles","in":"query","required":true,"schema":{"type":"string"},"example":"history|science","description":"Article slugs separated by |"}),locale()]),
             "/pages": get("Live pages, by path", vec![
                 p("ns", "query", "string", "main (default), template, page_template or module"), locale(), lim(),
                 p("after", "query", "string", "The last path of the previous answer")]),
             "/pages/{path}": get("A page: its text, rendered HTML, categories and translations", vec![
-                p("path", "path", "string", "bao-the-whale, template:infobox"), locale(),
+                p("path", "path", "string", "history, template:infobox"), locale(),
                 p("format", "query", "string", "markdown (default), html or both")]),
             "/pages/{path}/raw": get("The live text alone, as text/markdown, with the revision in ETag", vec![
                 p("path", "path", "string", "A page path"), locale()]),
@@ -989,6 +1149,112 @@ mod tests {
             "", "e", "english", "EN", "en-us", "en_GB", "en-BRA", "ru;drop", "../x",
         ] {
             assert!(!valid_locale(bad), "{bad}");
+        }
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn batch_only_returns_live_articles_for_one_wiki_and_locale(db: sqlx::PgPool) {
+        let id = uuid::Uuid::new_v4();
+        let other = uuid::Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO wikis(id,slug,name) VALUES($1,'test','Test'),($2,'other','Other')",
+        )
+        .bind(id)
+        .bind(other)
+        .execute(&db)
+        .await
+        .expect("search fixture");
+        for (wiki, slug, lang) in [
+            (id, "live", "en"),
+            (id, "gone", "en"),
+            (id, "pending", "en"),
+            (id, "translated", "ru"),
+            (other, "outside", "en"),
+        ] {
+            let page = uuid::Uuid::new_v4();
+            sqlx::query("INSERT INTO pages(id,wiki_id,namespace,slug,title,locale) VALUES($1,$2,'main',$3,'Atlas',$4)")
+                .bind(page).bind(wiki).bind(slug).bind(lang).execute(&db).await.expect("search fixture");
+            if slug == "pending" {
+                continue;
+            }
+            let rev = uuid::Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO revisions(id,page_id,body_md,content_hash) VALUES($1,$2,'hello','x')",
+            )
+            .bind(rev)
+            .bind(page)
+            .execute(&db)
+            .await
+            .expect("search fixture");
+            sqlx::query("UPDATE pages SET current_revision_id=$1, deleted_at=CASE WHEN slug='gone' THEN now() END WHERE id=$2")
+                .bind(rev).bind(page).execute(&db).await.expect("search fixture");
+        }
+        let rows = summaries(
+            &db,
+            id,
+            "en",
+            &[
+                "live",
+                "gone",
+                "pending",
+                "translated",
+                "outside",
+                "unknown",
+            ],
+        )
+        .await
+        .expect("batch");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "live");
+    }
+
+    #[test]
+    fn batch_is_bounded_and_only_accepts_article_slugs() {
+        assert_eq!(batch_paths("a|b|a"), Some(vec!["a", "b", "a"]));
+        for invalid in ["", "|a", "a||b", "template:book", "../a", "a b"] {
+            assert!(batch_paths(invalid).is_none());
+        }
+        assert!(batch_paths(&["a"; 50].join("|")).is_some());
+        assert!(batch_paths(&["a"; 51].join("|")).is_none());
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn watches_are_scoped_to_both_the_user_and_the_wiki(db: sqlx::PgPool) {
+        let me = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let wiki = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES ($1,'first','first@example.org','x'),($2,'second','second@example.org','x')")
+            .bind(me).bind(other).execute(&db).await.expect("users");
+        sqlx::query(
+            "INSERT INTO wikis(id,slug,name) VALUES ($1,'atlas','Atlas'),($2,'other','Other')",
+        )
+        .bind(wiki)
+        .bind(second)
+        .execute(&db)
+        .await
+        .expect("wikis");
+        sqlx::query("INSERT INTO watches(user_id,wiki_id,namespace,slug) VALUES ($1,$3,'main','alpha'),($1,$3,'main','beta'),($2,$3,'main','private'),($1,$4,'main','foreign')")
+            .bind(me).bind(other).bind(wiki).bind(second).execute(&db).await.expect("watches");
+        let all = watched_paths(&db, me, wiki, ("", ""))
+            .await
+            .expect("export");
+        assert_eq!(all.len(), 2);
+        let remaining = watched_paths(&db, me, wiki, ("main", "alpha"))
+            .await
+            .expect("next");
+        assert_eq!(remaining, vec![("main".to_string(), "beta".to_string())]);
+    }
+
+    #[test]
+    fn account_export_does_not_inherit_public_cache_or_cors() {
+        for status in [StatusCode::OK, StatusCode::UNAUTHORIZED] {
+            let res = private_json(status, json!({}));
+            assert_eq!(res.headers()[header::CACHE_CONTROL], "private, no-store");
+            assert!(
+                !res.headers()
+                    .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            );
         }
     }
 
