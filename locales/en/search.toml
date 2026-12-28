@@ -4,7 +4,7 @@
 
 heading = "Search"
 label = "What are you looking for?"
-placeholder = "Filian, lore, stream archive…"
+placeholder = "Article title, topic or keyword…"
 submit = "Search"
 hint = "Search finds articles, categories, people, discussions, templates, modules and files. Whole words are stemmed, so <code>streaming</code> finds <code>stream</code>. Quote a phrase to keep it together, put <code>or</code> between alternatives, and prefix a word with <code>-</code> to exclude it. Titles and names also match a part of a word or a near spelling, so a typo usually still lands."
 nothing = "Nothing matched <strong>{query}</strong>."

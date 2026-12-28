@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 const USAGE: &str = "usage: naw [--config FILE] [--env-file FILE] [--limit NAME=VALUE]... <serve|migrate|seed|grant|user|reindex|limits|import>
 
+  --turn-some-vibe-on  show the optional project origin note in the footer
   --config FILE       the configuration file (default: config.toml)
   --env-file FILE     environment variables to load first; the real
                       environment wins over the file, and .env is read after it
@@ -19,6 +20,7 @@ const USAGE: &str = "usage: naw [--config FILE] [--env-file FILE] [--limit NAME=
 /// What the options before the command chose.
 #[derive(Default)]
 struct Global {
+    vibe: bool,
     config: Option<String>,
     limits: Vec<String>,
 }
@@ -44,6 +46,7 @@ fn split_global(args: Vec<String>) -> Result<(Global, Option<String>, Vec<String
                 .ok_or_else(|| format!("{flag} needs a value"))
         };
         match flag.as_str() {
+            "--turn-some-vibe-on" if inline.is_none() => global.vibe = true,
             "--config" => global.config = Some(value()?),
             "--env-file" => env_files.push(value()?),
             "--limit" => global.limits.push(value()?),
@@ -69,6 +72,12 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if global.vibe
+        || (command.as_deref() == Some("serve")
+            && args.iter().any(|arg| arg == "--turn-some-vibe-on"))
+    {
+        let _ = naw_core::templates::VIBE.set(());
+    }
     let _ = GLOBAL.set(global);
     // .env before logging so NAW_LOG_* can live there; logging before config so
     // a broken config.toml is reported.
@@ -476,5 +485,21 @@ async fn serve() -> ExitCode {
             eprintln!("server error: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vibe_is_explicit_and_takes_no_value() {
+        let (plain, _, _) = split_global(vec!["serve".into()]).expect("serve");
+        assert!(!plain.vibe);
+        let (opted, command, _) =
+            split_global(vec!["--turn-some-vibe-on".into(), "serve".into()]).expect("flag");
+        assert!(opted.vibe);
+        assert_eq!(command.as_deref(), Some("serve"));
+        assert!(split_global(vec!["--turn-some-vibe-on=false".into()]).is_err());
     }
 }

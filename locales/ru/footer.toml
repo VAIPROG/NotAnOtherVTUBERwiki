@@ -1,3 +1,5 @@
+origin = "Откуда взялся движок?"
+origin_story = "Сначала хотели сделать вики для Filian. Потом кто-то спросил «А можно поменять цвет кнопки?» Так появился целый движок."
 # Russian interface messages: footer.
 #
 # Keys here are asked for as footer.<key>. The file name is the prefix.

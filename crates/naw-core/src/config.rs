@@ -433,18 +433,10 @@ fn default_true() -> bool {
 }
 
 fn default_reserved_usernames() -> Vec<String> {
-    [
-        "vai",
-        "snacker",
-        "filian",
-        "admin",
-        "moderator",
-        "wiki",
-        "support",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
+    ["admin", "moderator", "wiki", "support"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 fn default_mail() -> MailConfig {
@@ -916,18 +908,10 @@ mod tests {
         assert!(!auth.dev_login);
         assert_eq!(
             auth.reserved_usernames,
-            [
-                "vai",
-                "snacker",
-                "filian",
-                "admin",
-                "moderator",
-                "wiki",
-                "support"
-            ]
-            .iter()
-            .map(|s| s.to_string())
-            .collect::<Vec<_>>()
+            ["admin", "moderator", "wiki", "support"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>()
         );
         assert_eq!(auth.mail.backend, MailBackend::Log);
     }

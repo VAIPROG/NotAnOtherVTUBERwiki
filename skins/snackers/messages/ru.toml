@@ -1,0 +1,5 @@
+"bot.search_usage" = "Пример запроса · /search Filian (от 1 до 200 символов)."
+"bot.tg_tip" = "Напишите <code>/search Filian</code>, чтобы получить выдержки и ссылки на статьи."
+"search.placeholder" = "Филиан, лор, архив стримов…"
+"errors.rate_limited.title" = "Помедленнее, снэкерс"
+"api.rule_fan" = "Это фанатская вики, не Filian и не её ARG. Не выдавайте данные за официальные."

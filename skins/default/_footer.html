@@ -22,6 +22,7 @@
       {% if own_domains %}<p class="footer-domains">{{ t("footer.domains") }} {% for d in own_domains %}<strong>{{ d }}</strong>{% if not loop.last %} · {% endif %}{% endfor %}. {{ t("footer.domains_rest") }}</p>{% endif %}
     </div>
     {% endif %}
+    {% if naw_vibe %}<details class="engine-note"><summary>🥚 {{ t("footer.origin") }}</summary>{{ t("footer.origin_story") }}</details>{% endif %}
     <p class="engine-note">{{ t("footer.engine", version=version) }}{% if footer_note is defined and footer_note %} · {{ footer_note }}{% endif %}</p>
   </div>
 </footer>

@@ -182,6 +182,36 @@ impl Catalog {
         Ok(catalog)
     }
 
+    /// Overlay only existing strings. A bad edit fails the reload as a unit.
+    pub fn for_skin(dir: &str, skin: &str) -> Result<Self, AppError> {
+        let mut catalog = Self::load(dir)?;
+        for (lang, messages) in &mut catalog.languages {
+            let path = std::path::Path::new(skin)
+                .join("messages")
+                .join(format!("{lang}.toml"));
+            let raw = match std::fs::read_to_string(&path) {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(AppError::Config(format!("{}: {e}", path.display()))),
+            };
+            let overrides: BTreeMap<String, String> = toml::from_str(&raw)
+                .map_err(|e| AppError::Config(format!("{}: {e}", path.display())))?;
+            for (key, value) in overrides {
+                let slot = messages.get_mut(&key).ok_or_else(|| {
+                    AppError::Config(format!("{}: unknown message {key}", path.display()))
+                })?;
+                if placeholders(slot) != placeholders(&value) {
+                    return Err(AppError::Config(format!(
+                        "{}: placeholders changed in {key}",
+                        path.display()
+                    )));
+                }
+                *slot = value;
+            }
+        }
+        Ok(catalog)
+    }
+
     fn load_pack(&mut self, dir: &std::path::Path) -> Result<(), String> {
         let dir_name = dir
             .file_name()
@@ -423,6 +453,22 @@ pub fn negotiate_with(header: &str, available: &dyn Fn(&str) -> bool) -> Option<
         }
     }
     None
+}
+
+// Follow the same brace boundaries as interpolate. Reordering or repeating
+// a placeholder is fine, losing a code, link or user name is not.
+fn placeholders(mut text: &str) -> std::collections::BTreeSet<&str> {
+    let mut names = std::collections::BTreeSet::new();
+    while let Some((_, after)) = text.split_once('{') {
+        let Some((name, rest)) = after.split_once('}') else {
+            break;
+        };
+        if !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            names.insert(name);
+        }
+        text = rest;
+    }
+    names
 }
 
 /// Replaces `{name}` with the matching argument, escaped. An unknown

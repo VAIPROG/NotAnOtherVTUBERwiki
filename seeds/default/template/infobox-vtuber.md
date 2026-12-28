@@ -47,7 +47,7 @@ Here it is with a few fields filled in:
 name: Example VTuber
 debut: 2021
 platform: Twitch
-fans: Snackers
+fans: Stargazers
 ```
 }}
 </noinclude>

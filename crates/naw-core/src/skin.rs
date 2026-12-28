@@ -144,7 +144,7 @@ fn build(
     locales_dir: &str,
     fingerprint: u64,
 ) -> Result<Loaded, AppError> {
-    let messages = Arc::new(Catalog::load(locales_dir)?);
+    let messages = Arc::new(Catalog::for_skin(locales_dir, skin_dir)?);
     let assets = Arc::new(crate::assets::Assets::load(skin_dir, fallback_dir));
     let env = crate::templates::build(
         skin_dir,
@@ -205,6 +205,50 @@ fn collect(dir: &Path, out: &mut Vec<(String, u64, u128)>, depth: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installation_branding_is_isolated_and_reload_is_atomic() {
+        let (root, skin, locales) = scratch("branding");
+        let custom = root.join("atlas");
+        let messages = custom.join("messages");
+        std::fs::create_dir_all(&messages).expect("create skin");
+        let file = messages.join("en.toml");
+        std::fs::write(&file, r#""bot.tg_tip" = "Explore Atlas""#).expect("override");
+        let atlas = Skin::load(custom.to_str().expect("path"), &skin, &locales).expect("Atlas");
+        let plain = Skin::load(&skin, &skin, &locales).expect("neutral");
+        let themed = Skin::load(&repo("skins/snackers"), &skin, &locales).expect("themed");
+        for lang in ["en", "ru"] {
+            for key in [
+                "bot.tg_tip",
+                "bot.search_usage",
+                "errors.rate_limited.title",
+                "search.placeholder",
+                "api.rule_fan",
+            ] {
+                let msg = plain.current().messages.render(lang, key, &[]);
+                assert_ne!(msg, key);
+                assert_ne!(msg, themed.current().messages.render(lang, key, &[]));
+                for brand in ["filian", "филиан", "snacker", "снэкер"] {
+                    assert!(!msg.to_lowercase().contains(brand));
+                }
+            }
+        }
+        assert!(atlas.current().assets.url("banners/welcome.jpg").is_none());
+        assert!(themed.current().assets.url("banners/welcome.jpg").is_some());
+        assert_eq!(
+            atlas.current().messages.render("ru", "bot.tg_tip", &[]),
+            plain.current().messages.render("ru", "bot.tg_tip", &[])
+        );
+        std::fs::write(&file, r#""bot.tg_linked" = "Lost the account name""#)
+            .expect("missing placeholder");
+        assert!(atlas.reload(true).is_err());
+        std::fs::write(file, r#""bot.typo" = "oops""#).expect("bad override");
+        assert!(atlas.reload(true).is_err());
+        assert_eq!(
+            atlas.current().messages.render("en", "bot.tg_tip", &[]),
+            "Explore Atlas"
+        );
+    }
 
     fn repo(path: &str) -> String {
         format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"))

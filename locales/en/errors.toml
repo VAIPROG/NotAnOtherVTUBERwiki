@@ -49,7 +49,7 @@ body = "What you sent is larger than this wiki accepts in one go."
 hint = "Split a very long page into several, or send a smaller file."
 
 [rate_limited]
-title = "Slow down, snacker"
+title = "Too many requests"
 body = "That was a lot of requests in a short time, so we are pausing yours for a moment."
 hint = "Wait a minute and try again."
 

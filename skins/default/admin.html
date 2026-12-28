@@ -829,7 +829,7 @@
       <textarea class="field-input" id="notice-{{ n.code }}" name="notice_{{ n.code }}" rows="3" maxlength="{{ notice_max }}" lang="{{ n.code }}">{{ n.text }}</textarea>
       {% endfor %}
       <label class="field-label" for="own-domains">{{ t("admin.chrome_domains") }}</label>
-      <input class="field-input" id="own-domains" name="domains" value="{{ domains }}" maxlength="600" placeholder="filian.wiki, snackers.wiki" />
+      <input class="field-input" id="own-domains" name="domains" value="{{ domains }}" maxlength="600" placeholder="wiki.example.org, example.net" />
       <p class="field-note">{{ t("admin.chrome_domains_note") }}</p>
     </fieldset>
     <div class="form-actions">

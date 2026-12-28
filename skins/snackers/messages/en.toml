@@ -1,0 +1,5 @@
+"bot.search_usage" = "Try /search Filian (1–200 characters)."
+"bot.tg_tip" = "Send <code>/search Filian</code> for excerpts and links to articles."
+"search.placeholder" = "Filian, lore, stream archive…"
+"errors.rate_limited.title" = "Slow down, snacker"
+"api.rule_fan" = "This is a fan wiki, not Filian and not her ARG. Do not present the data as official."

@@ -184,6 +184,12 @@ jobs:
           done
           exit "$missing"
 
+      - name: The default interface stays neutral
+        run: |
+          if git grep -inE 'filian|snacker|филиан|снэкер' -- 'locales/*/*.toml' 'skins/default/*.html' 'seeds/default/*' | grep -vE 'footer.toml:[0-9]+:origin_story = ' ; then
+            exit 1
+          fi
+
       - name: Every inline script in the skins parses
         # A broken inline script fails silently: the page renders and its
         # features are just gone.

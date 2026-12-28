@@ -51,7 +51,7 @@ dev_login = false
 dev_mailbox = false
 
 # Usernames only an admin may grant.
-reserved_usernames = ["vai", "snacker", "filian", "admin", "moderator", "wiki", "support"]
+reserved_usernames = ["admin", "moderator", "wiki", "support"]
 
 # The wiki's Telegram bot (@BotFather): password reset links, sign-in alerts
 # and notifications for people who link their chat. Empty: no bot.
@@ -80,4 +80,4 @@ reserved_usernames = ["vai", "snacker", "filian", "admin", "moderator", "wiki", 
 [auth.mail]
 backend = "log"
 # smtp_url = "smtp://127.0.0.1:1025"
-# mail_from = "FilianWIKI <noreply@vai-rice.space>"
+# mail_from = "Example Wiki <noreply@example.org>"

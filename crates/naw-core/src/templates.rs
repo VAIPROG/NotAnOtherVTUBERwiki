@@ -58,6 +58,9 @@ const TEMPLATES: &[&str] = &[
     "api.html",
 ];
 
+/// Process-wide opt-in set before the first skin is loaded.
+pub static VIBE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
 /// Fills templates a custom skin does not ship.
 pub const DEFAULT_SKIN_DIR: &str = "skins/default";
 
@@ -77,7 +80,7 @@ pub fn load_templates_with_fallback(
     build(
         dir,
         fallback_dir,
-        Arc::new(Catalog::load(locales_dir)?),
+        Arc::new(Catalog::for_skin(locales_dir, dir)?),
         Arc::new(crate::assets::Assets::load(dir, fallback_dir)),
     )
 }
@@ -94,6 +97,7 @@ pub fn build(
     let mut env = Environment::new();
     crate::i18n::install(&mut env, catalog);
     // A function rather than a context value, so every template gets it.
+    env.add_global("naw_vibe", VIBE.get().is_some());
     env.add_function("csp_nonce", crate::csp::current);
     // The hashed address of a skin asset, or "" when no skin ships it, so a
     // template can leave out what is not there.
