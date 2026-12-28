@@ -82,6 +82,13 @@ pub(crate) fn label(state: &AppState, lang: &str, key: &str) -> String {
 /// The wiki the bots speak for, and the origin their links start at: the
 /// one on the auth base URL's host, else the default wiki, else the first.
 pub(crate) async fn site(state: &AppState) -> (String, String) {
+    let (name, origin, _) = site_info(state).await;
+    (name, origin)
+}
+
+pub(crate) async fn site_info(
+    state: &AppState,
+) -> (String, String, Option<crate::resolve::WikiRef>) {
     let wikis = crate::resolve::load_wikis(&state.db)
         .await
         .unwrap_or_default();
@@ -108,7 +115,7 @@ pub(crate) async fn site(state: &AppState) -> (String, String) {
         (None, Some(base)) => base,
         (None, None) => "http://localhost".to_string(),
     };
-    (name, origin)
+    (name, origin, wiki.cloned())
 }
 
 /// Whether any bot runs.

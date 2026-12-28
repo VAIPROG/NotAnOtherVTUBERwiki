@@ -9,7 +9,7 @@
 //! bot or added the app to their account.
 //!
 //! Commands: `/link <code>` (the code from the settings page), `/unlink`,
-//! `/reset`, `/lang`, `/help`, registered globally with their Russian
+//! `/reset`, `/lang`, `/search`, `/help`, registered globally with their Russian
 //! names and descriptions beside the English ones. Signing in with Discord
 //! links the account too, since the login already proved whose it is.
 
@@ -107,6 +107,7 @@ fn commands(state: &AppState) -> Value {
             "contexts": [0, 1, 2],
         })
     };
+    let (query_desc, query_local) = described("command_search_query");
     let (code_desc, code_local) = described("command_link_code");
     let (lang_desc, lang_local) = described("command_lang_option");
     let choices: Vec<Value> = skin
@@ -124,6 +125,11 @@ fn commands(state: &AppState) -> Value {
         command(
             "link",
             json!([{ "type": 3, "name": "code", "description": code_desc, "description_localizations": code_local, "required": true }])
+        ),
+        command(
+            "search",
+            json!([{ "type":3, "name":"query", "description":query_desc,
+            "description_localizations":query_local, "required":true, "min_length":1, "max_length":200 }])
         ),
         command("unlink", json!([])),
         command("reset", json!([])),
@@ -292,7 +298,7 @@ async fn command(state: &AppState, interaction: &naw_discord::Interaction) -> Va
         app_lang.as_deref(),
     )
     .await;
-    let (wiki, origin) = bots::site(state).await;
+    let (wiki, origin, site) = bots::site_info(state).await;
     let settings_url = format!("{origin}/settings#s-discord");
     let t =
         |key: &str, args: &[(&str, &str)]| bots::text(state, &lang, key, args, Platform::Discord);
@@ -308,6 +314,23 @@ async fn command(state: &AppState, interaction: &naw_discord::Interaction) -> Va
         .map(|d| d.name.as_str())
         .unwrap_or("");
     match name {
+        "search" => {
+            let result = crate::bot_search::search(
+                state,
+                site.as_ref(),
+                &origin,
+                &lang,
+                interaction.option("query").unwrap_or(""),
+                Platform::Discord,
+            )
+            .await;
+            let buttons: Vec<_> = result
+                .links
+                .into_iter()
+                .map(|(label, url)| naw_discord::link_button(&label, &url))
+                .collect();
+            naw_discord::ephemeral(&result.body, &buttons)
+        }
         "link" => {
             let code = interaction.option("code").unwrap_or("");
             let Some(user_id) = bots::redeem_link_code(state, code).await else {

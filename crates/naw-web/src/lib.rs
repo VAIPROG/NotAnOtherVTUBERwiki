@@ -20,6 +20,7 @@ mod api;
 mod audit;
 mod auth;
 pub mod bootstrap;
+mod bot_search;
 mod bots;
 mod categories;
 mod chrome;

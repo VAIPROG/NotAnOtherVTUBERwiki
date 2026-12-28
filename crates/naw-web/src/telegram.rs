@@ -5,7 +5,7 @@
 //! signing in with Telegram and allowing the bot to write. The bot then
 //! answers `/reset` with a password reset link, `/unlink` unlinks, `/lang`
 //! changes its language, and the wiki sends alerts and, if wanted,
-//! notifications here (see `bots.rs`).
+//! notifications here (see `bots.rs`). Anyone can use `/search` in a private chat.
 //!
 //! The bot reads its messages by long polling, so the server needs no
 //! address Telegram can reach; only one process may read a bot's messages
@@ -265,7 +265,7 @@ async fn set_commands(state: &AppState, bot: &TelegramBot) {
         .chain(std::iter::once(None))
     {
         let shown = bots::language(state, lang);
-        let commands: Vec<(String, String)> = ["link", "unlink", "reset", "lang", "help"]
+        let commands: Vec<(String, String)> = ["search", "link", "unlink", "reset", "lang", "help"]
             .iter()
             .map(|c| {
                 (
@@ -362,12 +362,30 @@ async fn handle(state: &AppState, bot: &TelegramBot, message: Message) {
     )
     .await;
     let (cmd, arg) = naw_telegram::command(message.text.as_deref().unwrap_or(""));
-    let (wiki, origin) = bots::site(state).await;
+    let (wiki, origin, site) = bots::site_info(state).await;
     let settings_url = format!("{origin}/settings");
     let t =
         |key: &str, args: &[(&str, &str)]| bots::text(state, &lang, key, args, Platform::Telegram);
     let mut rows: Vec<Vec<Button>> = Vec::new();
     let reply = match cmd.as_str() {
+        "/search" => {
+            let result = crate::bot_search::search(
+                state,
+                site.as_ref(),
+                &origin,
+                &lang,
+                &arg,
+                Platform::Telegram,
+            )
+            .await;
+            rows.extend(
+                result
+                    .links
+                    .into_iter()
+                    .map(|(label, url)| vec![Button::Url { label, url }]),
+            );
+            result.body
+        }
         // `/link <code>` is the same as following the button, for when the
         // t.me link does not open the app.
         "/start" | "/link" if !arg.is_empty() => {

@@ -7,8 +7,8 @@
 # cannot add formatting, a link or a mention. Premium emoji: {emoji:ID|👍}
 # (the custom emoji on Telegram, the fallback elsewhere).
 
-help = "<b>{wiki}</b>\nThis is the wiki's bot. It sends password reset links, sign-in alerts and, if you want, your notifications.\n\nTo link your account, open your settings on the wiki and press <b>Link</b>:\n{settings_url}\n\n/lang changes the bot's language."
-help_linked = "<b>{wiki}</b>\nThis chat is linked to <b>{user}</b>.\n\n/reset sends a link to choose a new password.\n/unlink unlinks this chat.\n/lang changes the bot's language."
+help = "<b>{wiki}</b>\nThis is the wiki's bot. It sends password reset links, sign-in alerts and, if you want, your notifications.\n\nTo link your account, open your settings on the wiki and press <b>Link</b>:\n{settings_url}\n\n/lang changes the bot's language.\n/search finds published articles."
+help_linked = "<b>{wiki}</b>\nThis chat is linked to <b>{user}</b>.\n\n/reset sends a link to choose a new password.\n/unlink unlinks this chat.\n/lang changes the bot's language.\n/search finds published articles."
 link_howto = "<b>{wiki}</b>\nA link starts on the wiki, so only the account's owner can make one. Open your settings, press <b>Link</b>, then send me <code>/link</code> with the code it shows:\n{settings_url}"
 linked = "{emoji:5368324170671202286|👍} <b>{wiki}</b>\nDone: this chat is linked to <b>{user}</b>. If you forget your password, send /reset here or use the link on the sign-in page."
 linked_by_login = "<b>{wiki}</b>\nYou signed in with Telegram and let this bot write to you, so this chat is now linked to <b>{user}</b>. The bot sends password reset links (/reset) and sign-in alerts here. /unlink unlinks it."
@@ -63,3 +63,11 @@ card_code_text = "<code>{code}</code>"
 card_code_note = "It works for {minutes} minutes, once."
 card_code_footer = "Not signing in? Someone has your password: change it in your settings."
 card_notify_note = "Note:"
+
+command_search = "Search published wiki articles"
+command_search_query = "Article title or words from the article"
+search_usage = "Try /search Filian (1–200 characters)."
+search_empty = "No articles found for “{query}”."
+search_busy = "Search is busy. Try again in a moment."
+search_more = "All results"
+search_hit = "<b>{number}. {title}</b>\n{snippet}"

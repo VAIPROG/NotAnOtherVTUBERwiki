@@ -662,6 +662,61 @@ pub struct SearchQuery {
     offset: Option<i64>,
 }
 
+pub(crate) struct ArticleHit {
+    namespace: String,
+    pub slug: String,
+    pub title: String,
+    pub locale: Option<String>,
+    updated_at: DateTime<Utc>,
+    score: f64,
+    pub snippet: String,
+}
+
+/// The public API and both chat commands use the same publication and ranking rules.
+pub(crate) async fn article_hits(
+    db: &sqlx::PgPool,
+    wiki_id: Uuid,
+    text: &str,
+    locale: &str,
+    every: bool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ArticleHit>, AppError> {
+    let config = naw_core::search::regconfig_for(locale);
+    let like = crate::search::like(text);
+    let rows = sqlx::query_as!(ArticleHit,
+        r#"WITH q AS (SELECT websearch_to_tsquery($2::text::regconfig, $3) AS tsq)
+           SELECT p.namespace::text AS "namespace!", p.slug, p.title, p.locale, p.updated_at,
+                  ((lower(p.title) = lower($3))::int * 5
+                   + (p.title ILIKE $4 || '%')::int * 2
+                   + COALESCE(ts_rank(p.search_vector, q.tsq), 0) * 3
+                   + similarity(p.title, $3))::float8 AS "score!",
+                  ts_headline($2::text::regconfig, coalesce(c.body, ''), q.tsq,
+                    'MaxWords=30, MinWords=12, ShortWord=3, MaxFragments=1, StartSel=' || chr(57344) || ', StopSel=' || chr(57345)
+                  ) AS "snippet!"
+           FROM pages p
+           CROSS JOIN q
+           LEFT JOIN search_chunks c ON c.page_id = p.id AND c.chunk_no = 1
+           WHERE p.wiki_id = $1 AND p.namespace = 'main'
+             AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL
+             AND ($5 OR COALESCE(p.locale, '') = COALESCE($6, ''))
+             AND (p.title ILIKE '%' || $4 || '%' OR p.title % $3 OR p.search_vector @@ q.tsq)
+           ORDER BY 6 DESC, p.updated_at DESC
+           LIMIT $7 OFFSET $8"#,
+        wiki_id,
+        config,
+        text,
+        like,
+        every,
+        locale,
+        limit,
+        offset
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows)
+}
+
 pub async fn search(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -688,38 +743,7 @@ pub async fn search(
     let every = q.all.unwrap_or(false);
     let n = limit(q.limit).min(50);
     let offset = q.offset.unwrap_or(0).clamp(0, 1000);
-    let config = naw_core::search::regconfig_for(&locale);
-    let like = crate::search::like(text);
-    let rows = sqlx::query!(
-        r#"WITH q AS (SELECT websearch_to_tsquery($2::text::regconfig, $3) AS tsq)
-           SELECT p.namespace::text AS "namespace!", p.slug, p.title, p.locale, p.updated_at,
-                  ((lower(p.title) = lower($3))::int * 5
-                   + (p.title ILIKE $4 || '%')::int * 2
-                   + ts_rank(p.search_vector, q.tsq) * 3
-                   + similarity(p.title, $3))::float8 AS "score!",
-                  ts_headline($2::text::regconfig, coalesce(c.body, ''), q.tsq,
-                    'MaxWords=30, MinWords=12, ShortWord=3, MaxFragments=1, StartSel=' || chr(57344) || ', StopSel=' || chr(57345)
-                  ) AS "snippet!"
-           FROM pages p
-           CROSS JOIN q
-           LEFT JOIN search_chunks c ON c.page_id = p.id AND c.chunk_no = 1
-           WHERE p.wiki_id = $1 AND p.namespace = 'main'
-             AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL
-             AND ($5 OR COALESCE(p.locale, '') = COALESCE($6, ''))
-             AND (p.title ILIKE '%' || $4 || '%' OR p.title % $3 OR p.search_vector @@ q.tsq)
-           ORDER BY 6 DESC, p.updated_at DESC
-           LIMIT $7 OFFSET $8"#,
-        ctx.wiki.id,
-        config,
-        text,
-        like,
-        every,
-        locale,
-        n + 1,
-        offset
-    )
-    .fetch_all(&state.db)
-    .await?;
+    let rows = article_hits(&state.db, ctx.wiki.id, text, &locale, every, n + 1, offset).await?;
     let more = rows.len() as i64 > n;
     let items: Vec<Value> = rows
         .into_iter()

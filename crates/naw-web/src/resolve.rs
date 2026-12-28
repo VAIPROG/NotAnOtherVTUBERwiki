@@ -108,6 +108,28 @@ pub fn language_urls_by_subdomain(settings: &serde_json::Value) -> bool {
         == Some("subdomain")
 }
 
+impl WikiRef {
+    pub(crate) fn link_for(&self, locale: &str, path: &str) -> String {
+        let default = locale == self.default_locale;
+        if language_urls_by_subdomain(&self.settings)
+            && let Some(domain) = self.domain.as_deref()
+        {
+            return if default {
+                format!("https://{domain}{path}")
+            } else {
+                format!("https://{locale}.{domain}{path}")
+            };
+        }
+        if default {
+            path.to_string()
+        } else if path == "/" {
+            format!("/{locale}")
+        } else {
+            format!("/{locale}{path}")
+        }
+    }
+}
+
 impl Ctx {
     /// One message in this request's interface language.
     pub fn t(&self, key: &str) -> String {
@@ -185,23 +207,7 @@ impl Ctx {
     /// `path` in another language, as this wiki spells languages in addresses;
     /// absolute on a subdomain wiki.
     pub fn link_for(&self, locale: &str, path: &str) -> String {
-        let default = locale == self.wiki.default_locale;
-        if language_urls_by_subdomain(&self.wiki.settings)
-            && let Some(domain) = self.wiki.domain.as_deref()
-        {
-            return if default {
-                format!("https://{domain}{path}")
-            } else {
-                format!("https://{locale}.{domain}{path}")
-            };
-        }
-        if default {
-            path.to_string()
-        } else if path == "/" {
-            format!("/{locale}")
-        } else {
-            format!("/{locale}{path}")
-        }
+        self.wiki.link_for(locale, path)
     }
 
     /// The languages this wiki offers, in catalogue order.

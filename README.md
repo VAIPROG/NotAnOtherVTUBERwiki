@@ -34,6 +34,13 @@ yet; the `dev` branch is what runs there.
 Version numbers in this document were verified against crates.io, npm and the official
 release feeds on 2026-08-30, not recalled from memory.
 
+### Search from chat
+
+Send `/search Filian` in a private Telegram chat with the wiki bot, or choose
+`/search` in Discord and enter `Filian` in the query field. Only you see the
+Discord reply. The bot shows up to three published articles with excerpts and
+links. Use `/lang` to change the search language. No linked account is required.
+
 <details>
 <summary><b>Show the ASCII art</b> (it is wide, so it hides by default)</summary>
 
