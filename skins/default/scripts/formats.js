@@ -69,6 +69,7 @@ function mount(dialog) {
     }
     const code = document.createElement("code");
     code.textContent = syntax.trim().replaceAll("\n", " ↵ ");
+    code.setAttribute("aria-hidden", "true");
     item.append(code);
     const label = item.children[1].textContent;
     const hint = original?.title.match(/\(Ctrl[^)]+\)/)?.[0] || "";
@@ -127,6 +128,23 @@ function mount(dialog) {
     const preview = byId("preview");
     const save = byId("save");
     const insert = apply.onclick;
+    const colorKey = "naw.editor.highlight";
+    const quick = results.querySelector('[data-item="color_mark"]');
+    function syncColor(button, color) {
+      const action = actions.get(button);
+      action.cmd.wrap = "==" + color.hex + "|";
+      action.syntax = action.cmd.wrap + "…==";
+      button.querySelector(":scope > code").textContent = action.syntax;
+      const sample = button.querySelector("mark");
+      sample.classList.remove("mark-yellow");
+      sample.style.backgroundColor = color.hex;
+      sample.style.color = color.ink;
+    }
+    function commitColor(color) {
+      if (quick) syncColor(quick, color);
+      const command = commands.get("color_mark");
+      if (command) command.dataset.wrap = "==" + color.hex + "|";
+    }
     let previous;
     apply.setAttribute("aria-haspopup", "dialog");
     apply.onclick = () => {
@@ -149,6 +167,14 @@ function mount(dialog) {
     };
     byId("cancel").onclick = byId("dismiss").onclick = cancel;
     save.onclick = () => {
+      const color = markerColor(field.value);
+      if (!color) return;
+      commitColor(color);
+      try {
+        localStorage.setItem(colorKey, color.hex);
+      } catch {
+        // Keep the active color when storage is unavailable.
+      }
       editor.close();
       insert();
     };
@@ -161,13 +187,7 @@ function mount(dialog) {
       preview.style.backgroundColor = color.hex;
       preview.style.color = color.ink;
       picker.value = color.hex;
-      const action = actions.get(apply);
-      action.cmd.wrap = "==" + color.hex + "|";
-      action.syntax = action.cmd.wrap + "…==";
-      apply.querySelector("code").textContent = action.syntax;
-      const sample = apply.querySelector("mark");
-      sample.style.backgroundColor = color.hex;
-      sample.style.color = color.ink;
+      syncColor(apply, color);
       hint(apply);
     };
     picker.oninput = () => {
@@ -181,6 +201,15 @@ function mount(dialog) {
         save.click();
       }
     };
+    try {
+      const saved = markerColor(localStorage.getItem(colorKey) || "");
+      if (saved) {
+        field.value = saved.hex;
+        commitColor(saved);
+      }
+    } catch {
+      // Storage may be blocked in embedded editors.
+    }
     update();
   }
   const buttons = new Map();
