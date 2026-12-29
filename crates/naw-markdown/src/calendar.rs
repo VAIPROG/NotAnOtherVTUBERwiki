@@ -28,6 +28,12 @@ pub(crate) fn magic(word: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn resolve(input: &str, clock: &mut Option<OffsetDateTime>) -> Option<OffsetDateTime> {
+    // SQLx enables time's large-dates feature. The wiki supports four-digit
+    // years even when a dependency enables a wider range.
+    resolve_inner(input, clock).filter(|at| (1..=9999).contains(&at.year()))
+}
+
+fn resolve_inner(input: &str, clock: &mut Option<OffsetDateTime>) -> Option<OffsetDateTime> {
     if input.len() > 80 {
         return None;
     }
