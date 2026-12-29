@@ -45,10 +45,7 @@ pub(crate) fn resolve(input: &str, clock: &mut Option<DateTime<Utc>>) -> Option<
             Some(date.and_hms_opt(0, 0, 0)?.and_utc())
         }
         _ => {
-            let (base, offset) = match lower.rfind(['+', '-']) {
-                Some(i) => lower.split_at(i),
-                None => return None,
-            };
+            let (base, offset) = lower.split_at(lower.rfind(['+', '-'])?);
             let (count, unit) = offset.split_once(' ')?;
             let n = count.parse::<i64>().ok()?;
             let delta = match unit.trim() {
