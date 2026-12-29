@@ -60,6 +60,7 @@ pub struct Notes {
     pub missing: String,
     pub looped: String,
     pub limit: String,
+    pub invalid_expression: String,
     pub language: String,
     /// YAML fields that could not be read: `{line}` and `{reason}`.
     pub bad_data: String,
@@ -80,6 +81,7 @@ impl Default for Notes {
             missing: "[Template:{name}](/template:{name})".into(),
             looped: "**Template loop: {name}**".into(),
             limit: "**Template limit reached**".into(),
+            invalid_expression: "**Invalid expression**".into(),
             language: "en".into(),
             bad_data: "**YAML, line {line}: {reason}**".into(),
             unknown_fields: "*Fields this template does not have: {names}*".into(),
@@ -581,6 +583,21 @@ impl Run<'_> {
                 .unwrap_or_default()
         };
         match name.trim().to_ascii_lowercase().as_str() {
+            "expr" | "ifexpr" => {
+                let input = self.text(first, depth + 1);
+                let Some(value) = crate::expression::evaluate(&input) else {
+                    return self.notes.invalid_expression.clone();
+                };
+                if name.trim().eq_ignore_ascii_case("ifexpr") {
+                    arg(self, usize::from(value == 0.0))
+                } else if !rest.is_empty() {
+                    self.notes.invalid_expression.clone()
+                } else if value == 0.0 {
+                    "0".into()
+                } else {
+                    value.to_string()
+                }
+            }
             "if" => {
                 let test = self.text(first, depth + 1);
                 if test.trim().is_empty() {
@@ -920,6 +937,20 @@ mod tests {
             "body"
         );
         assert_eq!(template_view("<labels>\na = b\n</labels>docs"), "docs");
+    }
+
+    #[test]
+    fn expressions_in_templates_use_parameters_and_errors_are_visible() {
+        let body = "{{#ifexpr:{{{count|0}}} > 0 | {{#expr:{{{total}}} / {{{count}}}}} | none }}";
+        assert_eq!(
+            run("{{Average|total=9|count=2}}", &[("average", body)]).text,
+            "4.5"
+        );
+        assert_eq!(run("{{Average}}", &[("average", body)]).text, "none");
+        assert_eq!(
+            run("{{#expr:1/0}}", &[]).text,
+            Notes::default().invalid_expression
+        );
     }
 
     #[test]

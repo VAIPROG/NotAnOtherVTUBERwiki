@@ -2,6 +2,7 @@
 #
 # Keys here are asked for as template.<key>. The file name is the prefix.
 
+invalid_expression = "**Ошибка в арифметическом выражении**"
 heading = "Шаблон: {name}"
 missing = "[Шаблон «{name}» не найден, создать?](/new?slug=template:{name})"
 looped = "**Шаблон «{name}» вызывает сам себя, вставка остановлена**"

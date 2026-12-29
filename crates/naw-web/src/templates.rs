@@ -44,6 +44,7 @@ pub(crate) fn notes(ctx: &Ctx) -> transclude::Notes {
         missing: ctx.t_with("template.missing", &[("name", "{name}")]),
         looped: ctx.t_with("template.looped", &[("name", "{name}")]),
         limit: ctx.t("template.limit"),
+        invalid_expression: ctx.t("template.invalid_expression"),
         language: ctx.content_locale.clone(),
         bad_data: ctx.t_with(
             "template.bad_data",

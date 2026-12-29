@@ -305,3 +305,29 @@ fn unknown_tags_are_reported_and_their_text_kept() {
     );
     assert!(out.report.unsupported.contains_key("tag <youtube>"));
 }
+
+#[test]
+fn imported_arithmetic_survives_conversion_and_expands_lazily() {
+    use naw_markdown::transclude::{Notes, expand};
+    for (source, expected) in [
+        ("{{#expr: 4 + 2 * 6 }}", "16"),
+        ("{{#ifexpr: 2 < 3 | yes | {{#expr:1/0}} }}", "yes"),
+        ("{{#ifexpr: {{#expr:8 / 2}} >= 5 | no | yes }}", "yes"),
+        ("{{#ifexpr: 1 = 0 | unused | {{#expr:(1+2)/2}} }}", "1.5"),
+    ] {
+        let out = convert(source, &Options::default());
+        assert!(
+            out.report.unsupported.is_empty(),
+            "{source}: {:?}",
+            out.report
+        );
+        assert_eq!(
+            expand(&out.markdown, &HashMap::new(), &Notes::default())
+                .text
+                .trim(),
+            expected,
+            "{source}: {}",
+            out.markdown
+        );
+    }
+}

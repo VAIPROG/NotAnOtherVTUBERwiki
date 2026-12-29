@@ -77,10 +77,17 @@ keeps the authors' names; say on the wiki where its imported pages came from.
 Titles in other scripts get an address made from a hash of the title, the
 same every time, so links to them still work.
 
+### Calculated fields
+
+The importer keeps `{{#expr: ...}}` and `{{#ifexpr: ... | yes | no}}` for the
+template engine. Review formulas before publishing. The import report counts
+preserved calls, including those with operators that are unsupported at render
+time. See [template expressions](templates.md#arithmetic) for the supported subset.
+
 ## What does not
 
-Lua modules (`{{#invoke:}}`), parser functions the engine lacks (`#expr`,
-`#time`, `#ifexist`...), `{{PAGENAME}}` inside templates, and extension tags
+Lua modules (`{{#invoke:}}`), unsupported functions such as
+`#time` and `#ifexist`, `{{PAGENAME}}` inside templates, and extension tags
 such as `<dpl>` or `<choose>` are left out and counted in the report. Pages
 in other namespaces (user pages, talk pages, files) are not imported. Files
 themselves come over separately: the report lists how many the pages use.

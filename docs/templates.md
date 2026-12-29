@@ -54,6 +54,21 @@ Functions: `{{#if: test | then | else}}`, `{{#ifeq: a | b | then | else}}`,
 `{{#switch: value | case = result | #default = other}}`, `{{#label: key | Default}}`
 and `{{PAGELANGUAGE}}`.
 
+## Arithmetic
+
+Use `{{#expr: (3 + 5) / 2}}` to print 4. For a conditional average, use
+
+```text
+{{#ifexpr: {{{count|0}}} > 0 | {{#expr: {{{total}}} / {{{count}}} }} | none }}
+```
+
+Only the selected branch expands. Zero is false. Decimal numbers, parentheses,
+unary signs, `+`, `-`, `*`, `/`, `=`, `<>`, `!=`, `<`, `>`, `<=` and `>=` are
+supported. Calculations use floating point, so decimal rounding can differ
+from MediaWiki. Unsupported operators, malformed input, nonfinite results
+and division by zero produce a visible error. Formulas are limited to 2048
+ASCII bytes and 32 parser levels after parameter substitution.
+
 ## One template in every language
 
 A template has one code. It lives in the **main version**: the one in the

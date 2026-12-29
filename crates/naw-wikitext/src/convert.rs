@@ -463,7 +463,7 @@ impl Cx<'_> {
         if let Some(function) = head.strip_prefix('#') {
             let function = function.trim().to_ascii_lowercase();
             return match function.as_str() {
-                "if" | "ifeq" | "switch" => {
+                "if" | "ifeq" | "switch" | "expr" | "ifexpr" => {
                     self.report.ok("parser function");
                     format!("{{{{{}}}}}", self.templates(inner))
                 }
