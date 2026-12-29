@@ -12,7 +12,7 @@ export function markedRange(text, from, to) {
   while (from > 0 && to < text.length) {
     const left = text.slice(Math.max(0, from - 10), from);
     const token = left.match(
-      /(?:==(?:red|orange|yellow|green|blue|violet|pink|gray)\||\*\*|~~|\+\+|==|\|\||\*|`|\(\()$/,
+      /(?:==(?:red|orange|yellow|green|blue|violet|pink|gray|#[a-fA-F0-9]{6})\||\*\*|~~|\+\+|==|\|\||\*|`|\(\()$/,
     )?.[0];
     if (!token) break;
     const end = token === "((" ? "))" : token.startsWith("==") ? "==" : token;
@@ -21,6 +21,16 @@ export function markedRange(text, from, to) {
     to += end.length;
   }
   return [from, to];
+}
+
+export function markerColor(input) {
+  const value = input.trim().replace(/^#/, "").toUpperCase();
+  if (!/^[A-F0-9]{6}$/.test(value)) return null;
+  const [r, g, b] = value.match(/../g).map((pair) => {
+    const c = parseInt(pair, 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return { hex: "#" + value, ink: 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.1791287847 ? "#000" : "#fff" };
 }
 
 function mount(dialog) {
@@ -108,6 +118,40 @@ function mount(dialog) {
     const action = actions.get(item);
     byId("hint").textContent = action ? [action.syntax, action.hint].filter(Boolean).join("   ") : "";
   }
+  const custom = byId("custom");
+  if (custom) {
+    const picker = byId("picker"),
+      field = byId("hex"),
+      apply = custom.querySelector("[data-item]");
+    const update = () => {
+      const color = markerColor(field.value);
+      apply.disabled = !color;
+      field.setAttribute("aria-invalid", String(!color));
+      custom.querySelector("small").hidden = !!color;
+      if (!color) return;
+      picker.value = color.hex;
+      const action = actions.get(apply);
+      action.cmd.wrap = "==" + color.hex + "|";
+      action.syntax = action.cmd.wrap + "…==";
+      apply.querySelector("code").textContent = action.syntax;
+      const sample = apply.querySelector("mark");
+      sample.style.backgroundColor = color.hex;
+      sample.style.color = color.ink;
+      hint(apply);
+    };
+    picker.oninput = () => {
+      field.value = picker.value.toUpperCase();
+      update();
+    };
+    field.oninput = update;
+    field.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        apply.click();
+      }
+    };
+    update();
+  }
   const buttons = new Map();
   for (const section of sections) {
     if (!section.querySelector("[data-item]")) continue;
@@ -144,6 +188,7 @@ function mount(dialog) {
       section.hidden = !section.querySelector("[data-item]:not([hidden])");
     }
     const first = results.querySelector("[data-item]:not([hidden])");
+    if (custom) custom.hidden = custom.querySelector("[data-item]").hidden;
     byId("empty").hidden = !!first;
     results.scrollTop = 0;
     hint(first);

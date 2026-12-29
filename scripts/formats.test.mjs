@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { blockWithSelection, markedRange } from "../skins/default/scripts/formats.js";
+import { blockWithSelection, markedRange, markerColor } from "../skins/default/scripts/formats.js";
 
 test("carry enclosing marks and colors when turning the selection into a block", () => {
   for (const [open, close] of [
@@ -33,4 +33,13 @@ test("every sample has a command and all toolbar formats are covered", () => {
     assert(commands.delete(id) || /data-(line|mark|insert|builder)/.test(tag), id);
   }
   assert.deepEqual([...commands], []);
+});
+
+test("accept RGB hex only and select contrasting ink", () => {
+  assert.deepEqual(markerColor(" 80edc4 "), { hex: "#80EDC4", ink: "#000" });
+  assert.deepEqual(markerColor("#020033"), { hex: "#020033", ink: "#fff" });
+  for (const bad of ["#111", "#123456ff", "red", "000000;display:none", "#12345g"]) {
+    assert.equal(markerColor(bad), null);
+  }
+  assert.deepEqual(markedRange("==#80EDC4|Atlas==", 10, 15), [0, 17]);
 });

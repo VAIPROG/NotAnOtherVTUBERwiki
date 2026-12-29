@@ -175,3 +175,8 @@ Override `--fmt-paper`, `--fmt-accent`, `--fmt-size` (minimum sample width)
 and `--fmt-radius` on `html #formats` in the skin theme. Samples are local
 illustrations. The article preview uses the server renderer. Removing an
 entry only affects the interface. It does not disable Markdown or shortcuts.
+
+Under **Colors**, pick a custom highlight or enter six hexadecimal digits.
+For example, `==#80EDC4|Northern lights==` sets the background. The renderer
+selects black or white text for contrast. Existing named colors follow
+the skin. A custom color keeps its exact RGB value across themes.

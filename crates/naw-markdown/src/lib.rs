@@ -25,7 +25,7 @@ use scan::{Closers, Counts};
 ///
 /// Engine sugar:
 /// - `__italic__` is `<em>`; underline is `++text++`.
-/// - `||spoiler||`, `==mark==`, `==red|mark==` (fixed colors), `((kbd))`.
+/// - `||spoiler||`, `==mark==`, `==red|mark==`, `==#34cabb|mark==`, `((kbd))`.
 /// - `:shortcode:` is a Unicode emoji from a fixed table; any other valid name
 ///   is marked for the web layer's emotes (see [`EMOTE_OPEN`]).
 /// - `>! Summary` with `> body` lines is a collapsible quote;
@@ -1607,6 +1607,27 @@ const MARK_COLORS: &[&str] = &[
     "red", "orange", "yellow", "green", "blue", "violet", "pink", "gray",
 ];
 
+/// Only six hexadecimal digits ever reach the inline style. Pick the
+/// higher-contrast foreground using WCAG relative luminance.
+fn mark_ink(hex: &str) -> Option<&'static str> {
+    let digits = hex.strip_prefix('#')?;
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |pair: &str| {
+        let c = f64::from(u8::from_str_radix(pair, 16).expect("validated hex")) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let y = 0.2126 * channel(&digits[..2])
+        + 0.7152 * channel(&digits[2..4])
+        + 0.0722 * channel(&digits[4..]);
+    Some(if y > 0.1791287847 { "#000" } else { "#fff" })
+}
+
 /// `==red|text==` to `<mark class="mark-red">`; unknown colors fall through
 /// to plain `==mark==`.
 fn replace_mark_color(text: &str) -> String {
@@ -1620,18 +1641,29 @@ fn replace_mark_color(text: &str) -> String {
     while i < chars.len() {
         if matches_delim(&chars, i, &d) && is_valid_opener(&chars, i, d.len()) {
             let mut j = i + 2;
-            while j < chars.len() && chars[j].is_ascii_lowercase() {
-                j += 1;
+            if chars.get(j) == Some(&'#') {
+                j = (j + 7).min(chars.len());
+            } else {
+                while j < chars.len() && chars[j].is_ascii_lowercase() {
+                    j += 1;
+                }
             }
             let name: String = chars[i + 2..j].iter().collect();
+            let ink = mark_ink(&name);
             let piped = j < chars.len() && chars[j] == '|';
             if piped
-                && MARK_COLORS.contains(&name.as_str())
+                && (ink.is_some() || MARK_COLORS.contains(&name.as_str()))
                 && let Some(end) = closers.find(j + 1, |from| find_valid_closer(&chars, from, &d))
                 && solid.any(j + 1, end)
                 && !delims.any(j + 1, end + 1 - d.len())
             {
-                out.push_str(&format!("<mark class=\"mark-{name}\">"));
+                if let Some(color) = ink {
+                    out.push_str(&format!(
+                        r#"<mark style="background-color: {name}; color: {color}">"#
+                    ));
+                } else {
+                    out.push_str(&format!("<mark class=\"mark-{name}\">"));
+                }
                 out.extend(&chars[j + 1..end]);
                 out.push_str("</mark>");
                 i = end + 2;
@@ -2529,7 +2561,7 @@ pub fn slugify(text: &str) -> String {
 
 /// Render pipeline version, part of the `render_cache` key. Bump it whenever
 /// the output changes for the same input.
-pub const RENDERER_VERSION: i32 = 33;
+pub const RENDERER_VERSION: i32 = 34;
 
 /// A rendered body fragment and its cache key.
 pub struct RenderedBody {
@@ -3218,6 +3250,22 @@ mod tests {
         );
         assert!(html.contains("<mark>plain</mark>"), "{html}");
         assert!(html.contains("<mark>nope|x</mark>"), "{html}");
+    }
+
+    #[test]
+    fn custom_mark_color_is_strict_and_readable() {
+        for (hex, ink) in [("#0000aB", "#fff"), ("#FFE480", "#000")] {
+            let html = render_html(&format!("=={hex}|Atlas=="));
+            assert!(
+                html.contains(&format!("background-color: {hex}; color: {ink}")),
+                "{html}"
+            );
+        }
+        for invalid in ["#123", "#abcd00ff", "#12xx78", "#123456;display:none"] {
+            let html = render_html(&format!("=={invalid}|Atlas=="));
+            assert!(!html.contains("style="), "{html}");
+        }
+        assert!(!render_html("`==#123456|Atlas==`").contains("<mark"));
     }
 
     #[test]

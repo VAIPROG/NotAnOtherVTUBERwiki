@@ -343,3 +343,47 @@
     display: none;
   }
 }
+#formats-custom {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#formats-custom input {
+  box-sizing: border-box;
+  height: 2.7rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--fmt-radius);
+  padding: 0.35rem;
+  min-width: 0;
+}
+#formats-picker {
+  width: 3.2rem;
+  cursor: pointer;
+}
+#formats-hex {
+  width: 9ch;
+  font: 1rem monospace;
+}
+#formats-custom [data-item] {
+  flex: 1 1 12rem;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#formats-custom [data-item] > span:first-child {
+  flex: 1;
+  height: auto;
+  min-width: 0;
+  font-size: 1rem;
+}
+#formats-custom [data-item]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+#formats-custom small {
+  flex-basis: 100%;
+}

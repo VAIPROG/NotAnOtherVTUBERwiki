@@ -64,6 +64,12 @@
         <button type="button" data-item="builder" data-builder><span aria-hidden="true"><span class="fmt-link">#time</span></span><span>{{ t("builder.open") }}</span></button>
       </section>
       <section data-group="colors" data-icon="palette" aria-label="{{ t('formats.colors') }}">
+        <div id="formats-custom">
+          <input type="color" id="formats-picker" value="#66e0cb" aria-label="{{ t('formats.custom') }}">
+          <input type="text" id="formats-hex" value="#66E0CB" spellcheck="false" autocomplete="off" aria-label="HEX" placeholder="#RRGGBB">
+          <button type="button" data-item="custom" data-tags="hex rgb #" data-mark="==#66E0CB|" data-end="=="><span aria-hidden="true"><mark><span data-example>{{ t("formats.sample") }}</span></mark></span><span>{{ t("formats.custom") }}</span></button>
+          <small role="alert" hidden>{{ t("formats.invalid") }}</small>
+        </div>
         <button type="button" data-item="red" data-mark="==red|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-red"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.red") }}</span></button>
         <button type="button" data-item="orange" data-mark="==orange|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-orange"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.orange") }}</span></button>
         <button type="button" data-item="yellow" data-mark="==yellow|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-yellow"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.yellow") }}</span></button>
