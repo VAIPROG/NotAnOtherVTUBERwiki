@@ -7,7 +7,6 @@
   </header>
   <div class="fmt-body">
     <div id="formats-groups" role="group" aria-label="{{ t('formats.title') }}"></div>
-    <select id="formats-select" aria-label="{{ t('formats.title') }}"><option value="" disabled>{{ t("formats.results") }}</option></select>
     <div id="formats-results">
       <section data-group="text" data-icon="bold" aria-label="{{ t('formats.text') }}">
         <button type="button" data-item="bold"><span aria-hidden="true"><b><span data-example>{{ t("formats.sample") }}</span></b></span><span>{{ t("editor.bold") }}</span></button>
@@ -65,10 +64,7 @@
       </section>
       <section data-group="colors" data-icon="palette" aria-label="{{ t('formats.colors') }}">
         <div id="formats-custom">
-          <input type="color" id="formats-picker" value="#66e0cb" aria-label="{{ t('formats.custom') }}">
-          <input type="text" id="formats-hex" value="#66E0CB" spellcheck="false" autocomplete="off" aria-label="HEX" placeholder="#RRGGBB">
           <button type="button" data-item="custom" data-tags="hex rgb #" data-mark="==#66E0CB|" data-end="=="><span aria-hidden="true"><mark><span data-example>{{ t("formats.sample") }}</span></mark></span><span>{{ t("formats.custom") }}</span></button>
-          <small role="alert" hidden>{{ t("formats.invalid") }}</small>
         </div>
         <button type="button" data-item="red" data-mark="==red|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-red"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.red") }}</span></button>
         <button type="button" data-item="orange" data-mark="==orange|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-orange"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.orange") }}</span></button>
@@ -79,10 +75,28 @@
         <button type="button" data-item="pink" data-mark="==pink|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-pink"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.pink") }}</span></button>
         <button type="button" data-item="gray" data-mark="==gray|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-gray"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.gray") }}</span></button>
       </section>
-      <div id="formats-end" hidden>{{ t("formats.end") }}</div>
+      <div id="formats-end" hidden><span>{{ t("formats.end") }}</span><span hidden>{{ t("formats.end_section") }}</span><span hidden>{{ t("formats.end_list") }}</span></div>
       <div id="formats-empty" hidden><span role="status">{{ t("formats.empty") }}</span><button type="button">{{ t("formats.reset") }}</button></div>
     </div>
   </div>
   <footer><label><input type="checkbox" id="formats-syntax"> {{ t("formats.syntax") }}</label><code id="formats-hint"></code></footer>
+</dialog>
+<dialog id="formats-color" aria-labelledby="formats-color-title">
+  <div class="color-row">
+    <strong id="formats-color-title">{{ t("formats.custom") }}</strong>
+    <button type="button" id="formats-dismiss" aria-label="{{ t('formats.close') }}">×</button>
+  </div>
+  <div class="color-row color-content">
+    <div class="color-control">
+      <input type="color" id="formats-picker" value="#66e0cb" aria-label="{{ t('formats.custom') }}">
+      <input type="text" id="formats-hex" value="#66E0CB" spellcheck="false" autocomplete="off" aria-label="HEX" placeholder="#RRGGBB">
+    </div>
+    <div id="formats-preview" tabindex="0" dir="auto"></div>
+  </div>
+  <small role="alert" hidden>{{ t("formats.invalid") }}</small>
+  <div class="color-row">
+    <button type="button" id="formats-cancel">{{ t("formats.cancel") }}</button>
+    <button type="button" id="formats-save">{{ t("formats.save") }}</button>
+  </div>
 </dialog>
 <script type="module" nonce="{{ csp_nonce() }}" src="{{ asset('scripts/formats.js') }}"></script>

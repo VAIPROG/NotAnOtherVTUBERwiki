@@ -123,12 +123,43 @@ function mount(dialog) {
     const picker = byId("picker"),
       field = byId("hex"),
       apply = custom.querySelector("[data-item]");
+    const editor = byId("color");
+    const preview = byId("preview");
+    const save = byId("save");
+    const insert = apply.onclick;
+    let previous;
+    apply.setAttribute("aria-haspopup", "dialog");
+    apply.onclick = () => {
+      previous = picker.value;
+      preview.textContent = selection || apply.querySelector("mark").textContent;
+      editor.classList.remove("long-preview");
+      editor.showModal();
+      editor.classList.toggle("long-preview", preview.scrollHeight > preview.clientHeight || preview.clientHeight > 3 * parseFloat(getComputedStyle(preview).fontSize));
+      preview.scrollTop = 0;
+      field.select();
+    };
+    const cancel = () => {
+      field.value = previous.toUpperCase();
+      update();
+      editor.close();
+    };
+    editor.oncancel = (event) => {
+      event.preventDefault();
+      cancel();
+    };
+    byId("cancel").onclick = byId("dismiss").onclick = cancel;
+    save.onclick = () => {
+      editor.close();
+      insert();
+    };
     const update = () => {
       const color = markerColor(field.value);
-      apply.disabled = !color;
+      save.disabled = !color;
       field.setAttribute("aria-invalid", String(!color));
-      custom.querySelector("small").hidden = !!color;
+      editor.querySelector("small").hidden = !!color;
       if (!color) return;
+      preview.style.backgroundColor = color.hex;
+      preview.style.color = color.ink;
       picker.value = color.hex;
       const action = actions.get(apply);
       action.cmd.wrap = "==" + color.hex + "|";
@@ -147,18 +178,21 @@ function mount(dialog) {
     field.onkeydown = (e) => {
       if (e.key === "Enter" && !e.isComposing) {
         e.preventDefault();
-        apply.click();
+        save.click();
       }
     };
     update();
   }
   const buttons = new Map();
+  const mobile = matchMedia("(max-width: 700px)");
+  const expanded = new Set();
+  const headings = new Map();
   for (const section of sections) {
     if (!section.querySelector("[data-item]")) continue;
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = section.getAttribute("aria-label");
-    byId("select").add(new Option(b.textContent, section.dataset.group));
+
     if (section.dataset.icon) {
       const icon = opener.querySelector("svg").cloneNode(true);
       icon.querySelector("use").setAttribute("href", "#i-" + section.dataset.icon);
@@ -169,29 +203,54 @@ function mount(dialog) {
       search.value = "";
       filter();
     };
+    const heading = b.cloneNode(true);
+    heading.className = "fmt-heading";
+    section.id = "formats-section-" + section.dataset.group;
+    heading.setAttribute("aria-controls", section.id);
+    heading.onclick = () => {
+      if (expanded.has(section)) expanded.delete(section);
+      else expanded.add(section);
+      filter(false);
+    };
+    section.before(heading);
+    headings.set(section, heading);
     groups.append(b);
     buttons.set(section, b);
   }
-  byId("select").onchange = (e) => {
-    active = e.target.value;
-    search.value = "";
-    filter();
-  };
-  function filter() {
+  mobile.addEventListener("change", () => filter());
+  const ending = byId("end");
+  function fitEnding() {
+    ending.hidden = true;
+    if (!dialog.open || !byId("empty").hidden || !matchMedia("(min-width: 701px)").matches) return;
+    const remaining = results.clientHeight - Array.from(sections).reduce((h, s) => h + s.offsetHeight, 0);
+    if (remaining < 84) return;
+    ending.hidden = false;
+    if (results.scrollHeight > results.clientHeight) ending.hidden = true;
+  }
+  new ResizeObserver(fitEnding).observe(results);
+  function filter(reset = true) {
     const q = search.value.trim().toLowerCase();
-    byId("select").value = q ? "" : active;
+
     for (const [section, b] of buttons) {
+      const visible = mobile.matches ? expanded.has(section) : section.dataset.group === active;
+      const heading = headings.get(section);
+      heading.hidden = !mobile.matches || !!q;
+      heading.setAttribute("aria-expanded", String(visible));
       b.setAttribute("aria-pressed", String(!q && section.dataset.group === active));
       for (const item of section.querySelectorAll("[data-item]")) {
-        item.hidden = q ? !actions.get(item).keywords.includes(q) : section.dataset.group !== active;
+        item.hidden = q ? !actions.get(item).keywords.includes(q) : !visible;
       }
       section.hidden = !section.querySelector("[data-item]:not([hidden])");
     }
     const first = results.querySelector("[data-item]:not([hidden])");
     if (custom) custom.hidden = custom.querySelector("[data-item]").hidden;
-    byId("empty").hidden = !!first;
-    byId("end").hidden = !!q || !first || !["wiki", "colors"].includes(active);
-    results.scrollTop = 0;
+    byId("empty").hidden = !q || !!first;
+    const index = q ? 2 : Array.from(buttons.keys()).findIndex(s => s.dataset.group === active);
+    Array.from(ending.children).forEach((label, i) => {
+      label.hidden = i !== index % ending.children.length;
+    });
+    fitEnding();
+    if (reset) results.scrollTop = 0;
     hint(first);
   }
   search.oninput = filter;
@@ -235,6 +294,7 @@ function mount(dialog) {
     search.value = "";
     filter();
     dialog.showModal();
+    fitEnding();
     if (matchMedia("(pointer:fine)").matches) search.focus();
   };
   if (!sections.some((s) => s.dataset.group === active && buttons.has(s)))
