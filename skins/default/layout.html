@@ -28,6 +28,16 @@
 <meta name="robots" content="noindex" />
 {% endif %}
 <style>
+{% set font_ui = asset("fonts/roboto.woff2") %}
+{% if font_ui %}
+@font-face {
+  font-family: "NAW Roboto";
+  src: url("{{ font_ui|safe }}") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+{% endif %}
+
 /*
  * Default skin: AMOLED white and AMOLED black, one accent, everything else
  * neutral. Component authors: build on these variables, do not hardcode
@@ -52,7 +62,7 @@
   --shadow: rgba(10, 10, 20, 0.22);
   --radius: 0.6rem;
   --radius-sm: 0.35rem;
-  --font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: "NAW Roboto", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --content-width: 46rem;
   /* Chrome is wider than prose on purpose: a search field and six actions do
