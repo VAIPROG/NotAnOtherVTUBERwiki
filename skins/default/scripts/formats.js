@@ -190,6 +190,7 @@ function mount(dialog) {
     const first = results.querySelector("[data-item]:not([hidden])");
     if (custom) custom.hidden = custom.querySelector("[data-item]").hidden;
     byId("empty").hidden = !!first;
+    byId("end").hidden = !!q || !first || !["wiki", "colors"].includes(active);
     results.scrollTop = 0;
     hint(first);
   }

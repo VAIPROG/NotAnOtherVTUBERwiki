@@ -361,3 +361,29 @@
 #formats-custom small {
   flex-basis: 100%;
 }
+#formats-end {
+  display: none;
+}
+#formats-results {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink-soft) transparent;
+}
+@media (min-width: 701px) {
+  #formats {
+    height: min(34.5rem, 94dvh);
+  }
+  #formats .fmt-body, #formats-results {
+    flex: 1;
+    min-height: 0;
+  }
+  #formats-results {
+    max-height: none;
+  }
+  #formats-end {
+    display: block;
+    padding: 1.5rem 0;
+    text-align: center;
+    color: var(--ink-soft);
+    font-size: .875rem;
+  }
+}

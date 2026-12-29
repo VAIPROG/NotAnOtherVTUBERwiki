@@ -239,7 +239,8 @@ html[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
 
 /* Language menu. A native disclosure, opened in place as a small popover. */
 .lang-menu { position: relative; }
-.lang-summary { list-style: none; }
+.lang-summary { list-style: none; display: inline-flex; align-items: center; gap: .375rem; line-height: 1; }
+.lang-summary .icon { margin: 0; vertical-align: middle; }
 .lang-summary::-webkit-details-marker { display: none; }
 .lang-summary .chevron { width: 0.9em; height: 0.9em; transition: transform var(--fast) var(--ease); }
 .lang-menu[open] .lang-summary { color: var(--ink); background: var(--surface-sunken); }
