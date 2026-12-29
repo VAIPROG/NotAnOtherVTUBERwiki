@@ -129,16 +129,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Review the chrono maintenance exception on lockfile changes
-        run: |
-          python3 - <<'PYTHON'
-          import tomllib
-          with open("Cargo.lock", "rb") as lock:
-              versions = [p["version"] for p in tomllib.load(lock)["package"] if p["name"] == "chrono"]
-          if versions != ["0.4.45"]:
-              raise SystemExit("Review or remove RUSTSEC-2026-0543 in deny.toml")
-          print("::warning file=deny.toml::RUSTSEC-2026-0543 - chrono 0.4.45 is unmaintained. Migration pending.")
-          PYTHON
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check advisories bans licenses sources

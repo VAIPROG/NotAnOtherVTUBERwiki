@@ -373,7 +373,7 @@ pub fn has_code(source: &str) -> bool {
 struct Run<'a> {
     known: &'a HashMap<String, bool>,
     checks: BTreeSet<String>,
-    now: Option<chrono::DateTime<chrono::Utc>>,
+    now: Option<time::OffsetDateTime>,
     templates: &'a HashMap<String, String>,
     labels: &'a Labels,
     aliases: &'a HashMap<String, String>,

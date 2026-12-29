@@ -1,5 +1,8 @@
 //! A bounded UTC subset of MediaWiki date formatting.
-use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, Utc};
+use time::{
+    Date, Duration, OffsetDateTime, PrimitiveDateTime, UtcOffset,
+    format_description::well_known::Rfc3339, macros::format_description,
+};
 
 pub(crate) fn magic(word: &str) -> Option<&'static str> {
     let key = word
@@ -24,66 +27,72 @@ pub(crate) fn magic(word: &str) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn resolve(input: &str, clock: &mut Option<DateTime<Utc>>) -> Option<DateTime<Utc>> {
+pub(crate) fn resolve(input: &str, clock: &mut Option<OffsetDateTime>) -> Option<OffsetDateTime> {
     if input.len() > 80 {
         return None;
     }
     if let Some(date) = parse(input) {
         return Some(date);
     }
-    let mut now = || *clock.get_or_insert_with(Utc::now);
+    let mut now = || *clock.get_or_insert_with(OffsetDateTime::now_utc);
     let lower = input.to_ascii_lowercase();
     match lower.as_str() {
         "" | "now" => Some(now()),
         "today" | "tomorrow" | "yesterday" => {
-            let day = now().date_naive();
+            let day = now().date();
             let date = match lower.as_str() {
-                "tomorrow" => day.succ_opt()?,
-                "yesterday" => day.pred_opt()?,
+                "tomorrow" => day.next_day()?,
+                "yesterday" => day.previous_day()?,
                 _ => day,
             };
-            Some(date.and_hms_opt(0, 0, 0)?.and_utc())
+            Some(date.midnight().assume_utc())
         }
         _ => {
             let (base, offset) = lower.split_at(lower.rfind(['+', '-'])?);
             let (count, unit) = offset.split_once(' ')?;
             let n = count.parse::<i64>().ok()?;
-            let delta = match unit.trim() {
-                "second" | "seconds" => chrono::TimeDelta::try_seconds(n)?,
-                "minute" | "minutes" => chrono::TimeDelta::try_minutes(n)?,
-                "hour" | "hours" => chrono::TimeDelta::try_hours(n)?,
-                "day" | "days" => chrono::TimeDelta::try_days(n)?,
-                "week" | "weeks" => chrono::TimeDelta::try_weeks(n)?,
+            let seconds = match unit.trim() {
+                "second" | "seconds" => 1,
+                "minute" | "minutes" => 60,
+                "hour" | "hours" => 3600,
+                "day" | "days" => 86400,
+                "week" | "weeks" => 604800,
                 _ => return None,
             };
             let date = match base.trim() {
                 "" | "now" => now(),
                 other => parse(other)?,
             };
-            date.checked_add_signed(delta)
+            date.checked_add(Duration::seconds(n.checked_mul(seconds)?))
         }
     }
 }
 
-fn parse(input: &str) -> Option<DateTime<Utc>> {
+fn parse(input: &str) -> Option<OffsetDateTime> {
     if let Some(epoch) = input.strip_prefix('@') {
-        return DateTime::from_timestamp(epoch.parse().ok()?, 0);
+        return OffsetDateTime::from_unix_timestamp(epoch.parse().ok()?).ok();
     }
-    if let Ok(date) = DateTime::parse_from_rfc3339(input) {
-        return Some(date.with_timezone(&Utc));
+    if let Ok(date) = OffsetDateTime::parse(input, &Rfc3339) {
+        return date.checked_to_offset(UtcOffset::UTC);
     }
-    for fmt in ["%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y%m%d%H%M%S"] {
-        if let Ok(date) = NaiveDateTime::parse_from_str(input, fmt) {
-            return Some(date.and_utc());
+    for fmt in [
+        format_description!("[year]-[month]-[day] [hour]:[minute]:[second]"),
+        format_description!("[year]-[month]-[day] [hour]:[minute]"),
+        format_description!("[year][month][day][hour][minute][second]"),
+    ] {
+        if let Ok(date) = PrimitiveDateTime::parse(input, fmt) {
+            return Some(date.assume_utc());
         }
     }
-    NaiveDate::parse_from_str(input, "%Y-%m-%d")
-        .ok()?
-        .and_hms_opt(0, 0, 0)
-        .map(|d| d.and_utc())
+    Some(
+        Date::parse(input, format_description!("[year]-[month]-[day]"))
+            .ok()?
+            .midnight()
+            .assume_utc(),
+    )
 }
 
-pub(crate) fn format(date: DateTime<Utc>, pattern: &str, lang: &str) -> Option<String> {
+pub(crate) fn format(date: OffsetDateTime, pattern: &str, lang: &str) -> Option<String> {
     if pattern.len() > 128 || !(1..=9999).contains(&date.year()) {
         return None;
     }
@@ -92,8 +101,8 @@ pub(crate) fn format(date: DateTime<Utc>, pattern: &str, lang: &str) -> Option<S
         "en" => false,
         _ => return None,
     };
-    let month = date.month0() as usize;
-    let weekday = date.weekday().num_days_from_monday() as usize;
+    let month = date.month() as usize - 1;
+    let weekday = date.weekday().number_days_from_monday() as usize;
     let mut out = String::new();
     let mut chars = pattern.chars().peekable();
     let mut quoted = false;
@@ -114,7 +123,7 @@ pub(crate) fn format(date: DateTime<Utc>, pattern: &str, lang: &str) -> Option<S
             'x' if chars.peek() == Some(&'g') => {
                 chars.next();
                 if !ru {
-                    out.push_str(&date.format("%B").to_string());
+                    out.push_str(&date.month().to_string());
                     continue;
                 }
                 out.push_str(
@@ -137,33 +146,38 @@ pub(crate) fn format(date: DateTime<Utc>, pattern: &str, lang: &str) -> Option<S
             }
             _ => c,
         };
-        let fmt = match token {
-            'Y' => "%Y",
-            'y' => "%y",
-            'o' => "%G",
-            'W' => "%V",
-            'm' => "%m",
-            'n' => "%-m",
-            'd' => "%d",
-            'j' => "%-d",
-            'N' => "%u",
-            'w' => "%w",
-            'H' => "%H",
-            'G' => "%-H",
-            'g' => "%-I",
-            'h' => "%I",
-            'i' => "%M",
-            's' => "%S",
-            'a' => "%P",
-            'A' => "%p",
-            'U' => "%s",
-            'c' => "%Y-%m-%dT%H:%M:%S+00:00",
-            'O' => "%z",
-            'P' => "%:z",
-            'F' if !ru => "%B",
-            'M' if !ru => "%b",
-            'l' if !ru => "%A",
-            'D' if !ru => "%a",
+        let hour12 = (date.hour() + 11) % 12 + 1;
+        let part = match token {
+            'Y' => format!("{:04}", date.year()),
+            'y' => format!("{:02}", date.year() % 100),
+            'o' => format!("{:04}", date.to_iso_week_date().0),
+            'W' => format!("{:02}", date.iso_week()),
+            'm' => format!("{:02}", month + 1),
+            'n' => (month + 1).to_string(),
+            'd' => format!("{:02}", date.day()),
+            'j' => date.day().to_string(),
+            'N' => (weekday + 1).to_string(),
+            'w' => date.weekday().number_days_from_sunday().to_string(),
+            'H' => format!("{:02}", date.hour()),
+            'G' => date.hour().to_string(),
+            'g' => hour12.to_string(),
+            'h' => format!("{hour12:02}"),
+            'i' => format!("{:02}", date.minute()),
+            's' => format!("{:02}", date.second()),
+            'a' => if date.hour() < 12 { "am" } else { "pm" }.to_owned(),
+            'A' => if date.hour() < 12 { "AM" } else { "PM" }.to_owned(),
+            'U' => date.unix_timestamp().to_string(),
+            'c' => date
+                .format(format_description!(
+                    "[year]-[month]-[day]T[hour]:[minute]:[second]+00:00"
+                ))
+                .ok()?,
+            'O' => "+0000".to_owned(),
+            'P' => "+00:00".to_owned(),
+            'F' if !ru => date.month().to_string(),
+            'M' if !ru => date.month().to_string()[..3].to_owned(),
+            'l' if !ru => date.weekday().to_string(),
+            'D' if !ru => date.weekday().to_string()[..3].to_owned(),
             _ => {
                 let literal = match token {
                     'F' => [
@@ -204,7 +218,7 @@ pub(crate) fn format(date: DateTime<Utc>, pattern: &str, lang: &str) -> Option<S
                 continue;
             }
         };
-        out.push_str(&date.format(fmt).to_string());
+        out.push_str(&part);
     }
     (!quoted).then_some(out)
 }

@@ -27,6 +27,7 @@ mod chrome;
 mod complete;
 mod csp;
 mod csrf;
+mod dates;
 mod diagrams;
 mod diff;
 mod discord;

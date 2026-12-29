@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 naw-core.workspace = true
-chrono.workspace = true
+time.workspace = true
 pulldown-cmark.workspace = true
 ammonia.workspace = true
 minijinja.workspace = true

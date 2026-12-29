@@ -151,13 +151,13 @@ pub async fn page(
     // What the last seconds counted, before reading.
     crate::metrics::flush(&state).await;
     let range = Range::parse(query.range.as_deref());
-    let now = chrono::Utc::now();
+    let now = time::OffsetDateTime::now_utc();
     let step = range.step();
     let points = (range.minutes() / step) as usize;
     // The window ends at the current step, so the newest point is live.
-    let end_minute = now.timestamp().div_euclid(60).div_euclid(step) * step + step;
+    let end_minute = now.unix_timestamp().div_euclid(60).div_euclid(step) * step + step;
     let start_minute = end_minute - range.minutes();
-    let start = chrono::DateTime::from_timestamp(start_minute * 60, 0).unwrap_or(now);
+    let start = time::OffsetDateTime::from_unix_timestamp(start_minute * 60).unwrap_or(now);
 
     let rows = sqlx::query!(
         "SELECT minute, route, requests, server_errors, client_errors, hist, sum_ms, max_ms
@@ -187,7 +187,7 @@ pub async fn page(
             row.sum_ms,
             row.max_ms,
         );
-        let minute = row.minute.timestamp().div_euclid(60);
+        let minute = row.minute.unix_timestamp().div_euclid(60);
         let index = ((minute - start_minute) / step).clamp(0, points as i64 - 1) as usize;
         buckets[index].merge(&agg);
         *per_minute.entry(minute).or_default() += agg.requests;
@@ -196,7 +196,7 @@ pub async fn page(
     }
     let mut peak_in_flight = 0;
     for row in &load {
-        let minute = row.minute.timestamp().div_euclid(60);
+        let minute = row.minute.unix_timestamp().div_euclid(60);
         let index = ((minute - start_minute) / step).clamp(0, points as i64 - 1) as usize;
         peaks[index] = peaks[index].max(row.peak_in_flight);
         peak_in_flight = peak_in_flight.max(row.peak_in_flight);
@@ -218,10 +218,10 @@ pub async fn page(
     let bar_w = CHART_W / points as f64;
     let label_of = |index: usize| -> String {
         let minute = start_minute + index as i64 * step;
-        let at = chrono::DateTime::from_timestamp(minute * 60, 0).unwrap_or(now);
+        let at = time::OffsetDateTime::from_unix_timestamp(minute * 60).unwrap_or(now);
         match range {
-            Range::Hour | Range::Day => at.format("%H:%M").to_string(),
-            Range::Week => at.format("%d.%m %H:00").to_string(),
+            Range::Hour | Range::Day => crate::dates::clock(at),
+            Range::Week => crate::dates::hour(at),
         }
     };
     let bars: Vec<minijinja::Value> = buckets
@@ -317,7 +317,7 @@ pub async fn page(
             minijinja::context! {
                 source => e.source,
                 count => e.count,
-                last => e.last.format("%d.%m %H:%M:%S UTC").to_string(),
+                last => crate::dates::short_precise(e.last),
                 message => e.message,
                 request_id => e.request_id,
                 path => e.path,
@@ -354,8 +354,8 @@ pub async fn page(
             peak => minijinja::context! {
                 requests => peak_requests,
                 rps => format!("{:.1}", f64::from(peak_requests) / 60.0),
-                at => chrono::DateTime::from_timestamp(peak_minute * 60, 0)
-                    .map(|t| t.format("%d.%m %H:%M UTC").to_string())
+                at => time::OffsetDateTime::from_unix_timestamp(peak_minute * 60)
+                    .map(crate::dates::short)
                     .unwrap_or_default(),
                 in_flight => peak_in_flight,
             },

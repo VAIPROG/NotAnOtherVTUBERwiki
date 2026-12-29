@@ -50,7 +50,7 @@ sqlx = { version = "0.9.0", default-features = false, features = [
     "macros",
     "migrate",
     "uuid",
-    "chrono",
+    "time",
     "json",
     "ipnetwork",
 ] }
@@ -89,10 +89,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # --- misc
 async-trait = "0.1"
-chrono = { version = "0.4", default-features = false, features = [
-    "clock",
-    "serde",
-] }
+time = { version = "0.3.55", features = ["formatting", "parsing", "macros", "serde-well-known"] }
 dotenvy = "0.15"
 uuid = { version = "1", features = ["v4", "serde"] }
 
@@ -112,7 +109,7 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # Two-step keys are kept encrypted under the server's `auth.secret_key`.
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 hex = "0.4"
-object_store = { version = "0.14.1", features = ["fs"] }
+cap-tempfile = "4.0.3"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = [
     "html",
 ] }

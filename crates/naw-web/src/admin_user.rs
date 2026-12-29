@@ -174,7 +174,7 @@ pub async fn show(
     )
     .fetch_all(&state.db)
     .await?;
-    let fmt = |t: chrono::DateTime<chrono::Utc>| t.format("%Y-%m-%d %H:%M UTC").to_string();
+    let fmt = |t: time::OffsetDateTime| crate::dates::stamp(t);
     let sanctions: Vec<minijinja::Value> = sanctions
         .into_iter()
         .map(|s| {
@@ -258,7 +258,7 @@ pub async fn show(
         .filter(|role| ctx.actor.may_grant(**role))
         .map(|role| role.as_str())
         .collect();
-    let fmt_opt = |t: Option<chrono::DateTime<chrono::Utc>>| t.map(fmt);
+    let fmt_opt = |t: Option<time::OffsetDateTime>| t.map(fmt);
     render(
         &ctx,
         "user",
@@ -485,7 +485,7 @@ pub async fn add_sanction(
         )));
     }
     let days: i64 = form.days.trim().parse().unwrap_or(0).clamp(0, 3650);
-    let expires = (days > 0).then(|| chrono::Utc::now() + chrono::Duration::days(days));
+    let expires = (days > 0).then(|| time::OffsetDateTime::now_utc() + time::Duration::days(days));
     let id = Uuid::new_v4();
     sqlx::query!(
         "INSERT INTO sanctions (id, user_id, wiki_id, kind, reason, created_by, expires_at)

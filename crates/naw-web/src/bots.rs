@@ -454,9 +454,9 @@ pub(crate) fn alert(state: &AppState, user_id: Uuid, what: Alert) {
             .flatten()
             .unwrap_or_default();
         let (wiki, origin) = site(&state).await;
-        let now = chrono::Utc::now();
-        let when = now.format("%Y-%m-%d %H:%M UTC").to_string();
-        let unix = now.timestamp().to_string();
+        let now = time::OffsetDateTime::now_utc();
+        let when = crate::dates::stamp(now);
+        let unix = now.unix_timestamp().to_string();
         let (kind, key, tone, device) = match &what {
             Alert::SignIn { device } => (
                 "alert_sign_in",

@@ -157,9 +157,8 @@ impl Ctx {
     }
 
     /// A calendar day in words, "23 сентября 2026" or "September 23, 2026".
-    pub fn day(&self, at: chrono::DateTime<chrono::Utc>) -> String {
-        use chrono::Datelike;
-        let month = self.t(&format!("date.month_{}", at.month()));
+    pub fn day(&self, at: time::OffsetDateTime) -> String {
+        let month = self.t(&format!("date.month_{}", at.month() as u8));
         self.t_with(
             "date.day",
             &[
@@ -438,7 +437,7 @@ pub async fn context(
         &crate::legal::Policy::of(&wiki.settings),
         user.map(|u| u.policy_version),
         crate::legal::cookie_version(headers),
-        chrono::Utc::now(),
+        time::OffsetDateTime::now_utc(),
     );
     Ok(Some(Ctx {
         wiki,

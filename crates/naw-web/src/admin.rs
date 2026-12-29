@@ -144,7 +144,7 @@ pub async fn overview(
             minijinja::context! {
                 action => row.action,
                 actor => row.actor,
-                at => row.created_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+                at => crate::dates::stamp(row.created_at),
                 meta => row.meta.to_string(),
             }
         })
@@ -242,7 +242,7 @@ pub async fn users(
                 effective_role => effective,
                 email_verified => row.email_verified,
                 identities => row.identities,
-                created_at => row.created_at.format("%Y-%m-%d").to_string(),
+                created_at => row.created_at.date().to_string(),
                 is_me => Some(row.id) == ctx.actor.user_id,
                 temporary => row.must_change_password,
             }
@@ -596,7 +596,7 @@ pub async fn create_user(
     let verified_at = email
         .as_ref()
         .filter(|_| form.trust_email.is_some())
-        .map(|_| chrono::Utc::now());
+        .map(|_| time::OffsetDateTime::now_utc());
 
     let mut tx = state.db.begin().await?;
     let taken = sqlx::query!(
@@ -1098,7 +1098,7 @@ pub async fn pages_list(
                 archived => row.deleted_at.is_some(),
                 indexed => row.indexed,
                 revisions => row.revisions,
-                updated_at => row.updated_at.format("%Y-%m-%d %H:%M").to_string(),
+                updated_at => crate::dates::minute(row.updated_at),
             }
         })
         .collect();
@@ -1418,8 +1418,8 @@ pub async fn audit_log(
                 actor => row.actor,
                 install_wide => row.install_wide,
                 day => ctx.day(row.created_at),
-                time => row.created_at.format("%H:%M").to_string(),
-                at => row.created_at.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+                time => crate::dates::clock(row.created_at),
+                at => crate::dates::precise(row.created_at),
                 subject_href => subject.as_ref().map(|s| s.0.clone()).filter(|h| !h.is_empty()),
                 subject_label => subject.map(|s| s.1),
                 meta => (row.meta != serde_json::json!({})).then(|| row.meta.to_string()),
@@ -1878,7 +1878,7 @@ pub async fn languages(
         minijinja::context! {
             packs => packs,
             problems => ctx.skin.messages.problems().to_vec(),
-            skin_loaded_at => ctx.skin.loaded_at.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+            skin_loaded_at => crate::dates::precise(ctx.skin.loaded_at),
             reload_error => state.skin.last_error(),
             reload_interval => state.config.reload_interval_secs,
         },

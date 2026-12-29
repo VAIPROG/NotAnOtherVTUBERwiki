@@ -481,7 +481,7 @@ async fn render_page(
                 name => row.name,
                 width => row.width,
                 height => row.height,
-                at => row.created_at.format("%Y-%m-%d").to_string(),
+                at => row.created_at.date().to_string(),
             }
         })
         .collect::<Vec<_>>(),

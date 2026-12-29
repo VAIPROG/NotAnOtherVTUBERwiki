@@ -432,7 +432,7 @@ pub async fn list(
                 href => pages::local_path(&r.link).map(str::to_string),
                 note => r.note,
                 unread => r.unread,
-                at => format!("{}, {} UTC", ctx.day(r.created_at), r.created_at.format("%H:%M")),
+                at => format!("{}, {} UTC", ctx.day(r.created_at), crate::dates::clock(r.created_at)),
             }
         })
         .collect();
@@ -504,7 +504,7 @@ pub async fn watchlist(
                 author => r.changed_at.map(|_| r.author.clone().unwrap_or_else(|| anonymous.clone())),
                 summary => r.summary.filter(|s| !s.trim().is_empty()),
                 minor => r.minor.unwrap_or(false),
-                at => r.changed_at.map(|t| format!("{}, {} UTC", ctx.day(t), t.format("%H:%M"))),
+                at => r.changed_at.map(|t| format!("{}, {} UTC", ctx.day(t), crate::dates::clock(t))),
                 unwatch_action => format!("/{path}/watch"),
             })
         })

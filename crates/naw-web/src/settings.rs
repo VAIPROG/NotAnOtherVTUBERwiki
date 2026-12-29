@@ -114,8 +114,8 @@ pub async fn page(
             minijinja::context! {
                 provider => row.provider,
                 name => row.display_name,
-                since => row.created_at.format("%Y-%m-%d").to_string(),
-                last => row.last_login_at.map(|t| t.format("%Y-%m-%d").to_string()),
+                since => row.created_at.date().to_string(),
+                last => row.last_login_at.map(|t| t.date().to_string()),
             }
         })
         .collect();
@@ -147,8 +147,8 @@ pub async fn page(
             minijinja::context! {
                 device => device_label(row.user_agent.as_deref()),
                 ip => row.ip.map(|ip| ip.trim_end_matches("/32").trim_end_matches("/128").to_string()),
-                since => row.created_at.format("%Y-%m-%d %H:%M UTC").to_string(),
-                seen => row.last_seen_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+                since => crate::dates::stamp(row.created_at),
+                seen => crate::dates::stamp(row.last_seen_at),
                 current => Some(row.id) == current_session,
             }
         })
@@ -182,13 +182,13 @@ pub async fn page(
             ..minijinja::context! {
                 title => ctx.t("settings.title"),
                 version => ENGINE_VERSION,
-                joined => account.created_at.format("%Y-%m-%d").to_string(),
+                joined => account.created_at.date().to_string(),
                 email => user.email.clone(),
                 email_verified => user.email_verified,
                 has_password => account.has_password,
                 two_factor => account.two_factor,
                 bot_accounts_beta => bot_accounts_beta(&ctx.wiki.settings),
-                password_changed => account.password_changed_at.map(|t| t.format("%Y-%m-%d").to_string()),
+                password_changed => account.password_changed_at.map(|t| t.date().to_string()),
                 chosen_locale => chosen,
                 my_display_name => user.display_name.clone(),
                 display_name_max => crate::display_name::MAX_LEN,
@@ -240,7 +240,7 @@ async fn telegram_view(
         bot => bot.username(),
         linked => link.is_some(),
         tg_username => link.as_ref().and_then(|l| l.tg_username.clone()),
-        since => link.map(|l| l.linked_at.format("%Y-%m-%d").to_string()),
+        since => link.map(|l| l.linked_at.date().to_string()),
         alerts => prefs.alerts,
         notifications => prefs.notifications,
         // Alerts about the wiki itself go to the people who run it.
@@ -314,7 +314,7 @@ async fn discord_view(
     Ok(Some(minijinja::context! {
         linked => link.is_some(),
         username => link.as_ref().and_then(|l| l.username.clone()),
-        since => link.map(|l| l.linked_at.format("%Y-%m-%d").to_string()),
+        since => link.map(|l| l.linked_at.date().to_string()),
         login => state.config.auth.discord.is_some(),
     }))
 }
@@ -687,7 +687,8 @@ async fn rename_refusal(
     .fetch_one(&state.db)
     .await?;
     if let Some(last) = row.username_changed_at
-        && last > chrono::Utc::now() - chrono::Duration::days(policy.rename_cooldown_days)
+        && last
+            > time::OffsetDateTime::now_utc() - time::Duration::days(policy.rename_cooldown_days)
     {
         return Ok(Some("rename_too_soon"));
     }

@@ -113,7 +113,7 @@ pub fn session_id_from_headers(headers: &HeaderMap, secure: bool) -> Option<Uuid
 
 /// How stale `last_seen_at` may get before a request writes it again. A write
 /// per request would cost more than the answer is worth.
-const TOUCH_EVERY: chrono::TimeDelta = chrono::TimeDelta::minutes(5);
+const TOUCH_EVERY: time::Duration = time::Duration::minutes(5);
 
 /// A session nobody used for this long does not count as a signed-in device.
 pub const ACTIVE_DAYS: i64 = 14;
@@ -145,18 +145,18 @@ pub async fn load(state: &AppState, session_id: Uuid) -> Option<CurrentUser> {
     .await
     .ok()?;
     let row = row?;
-    if row.expires_at <= chrono::Utc::now() {
+    if row.expires_at <= time::OffsetDateTime::now_utc() {
         let _ = sqlx::query!("DELETE FROM sessions WHERE id = $1", session_id)
             .execute(&state.db)
             .await;
         return None;
     }
-    if chrono::Utc::now() - row.last_seen_at > TOUCH_EVERY {
-        let ttl = chrono::Duration::hours(state.config.auth.session_ttl_hours);
+    if time::OffsetDateTime::now_utc() - row.last_seen_at > TOUCH_EVERY {
+        let ttl = time::Duration::hours(state.config.auth.session_ttl_hours);
         let _ = sqlx::query!(
             "UPDATE sessions SET last_seen_at = now(), expires_at = GREATEST(expires_at, $2) WHERE id = $1",
             session_id,
-            chrono::Utc::now() + ttl
+            time::OffsetDateTime::now_utc() + ttl
         )
         .execute(&state.db)
         .await;
@@ -190,7 +190,7 @@ pub async fn create(
 ) -> Result<String, naw_core::error::AppError> {
     let token = crate::auth::random_token();
     let id = id_of(&token);
-    let expires = chrono::Duration::hours(state.config.auth.session_ttl_hours);
+    let expires = time::Duration::hours(state.config.auth.session_ttl_hours);
     // Whoever turned on two-step sign-in owes the code, whatever way in: an
     // app's, or the bot's while a chat is linked and the server runs a bot.
     sqlx::query!(
@@ -204,7 +204,7 @@ pub async fn create(
                           OR EXISTS (SELECT 1 FROM discord_links d WHERE d.user_id = u.id)))))",
         id,
         user_id,
-        chrono::Utc::now() + expires,
+        time::OffsetDateTime::now_utc() + expires,
         ip.map(ipnetwork::IpNetwork::from),
         user_agent,
         crate::bots::any()

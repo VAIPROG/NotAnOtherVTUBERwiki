@@ -24,10 +24,10 @@ use axum::extract::{ConnectInfo, Extension, Form, Path, Query, State};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
 use ipnetwork::IpNetwork;
 use serde::Deserialize;
 use serde_json::json;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use naw_core::error::AppError;
@@ -42,7 +42,7 @@ use crate::perm::{GlobalRole, WikiRole};
 pub struct Block {
     pub wiki_id: Uuid,
     pub network: IpNetwork,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<OffsetDateTime>,
 }
 
 /// The widest ranges a block may take. Anything wider would hold back whole
@@ -122,7 +122,7 @@ pub fn covering(
     blocks: &[Block],
     wiki: Option<Uuid>,
     ip: IpAddr,
-    now: DateTime<Utc>,
+    now: OffsetDateTime,
 ) -> Option<&Block> {
     // An IPv4 client may arrive as ::ffff:a.b.c.d; blocks are written as IPv4.
     let ip = match ip {
@@ -211,7 +211,7 @@ pub async fn layer(State(state): State<AppState>, req: Request<Body>, next: Next
     };
     let ip = crate::net::client_ip(req.headers(), peer, state.config.trust_proxy);
     let blocks = current(&state.db).await;
-    if covering(&blocks, None, ip, Utc::now()).is_none() {
+    if covering(&blocks, None, ip, OffsetDateTime::now_utc()).is_none() {
         return next.run(req).await;
     }
     // A block somewhere covers this address: find out whether on this wiki,
@@ -225,7 +225,7 @@ pub async fn layer(State(state): State<AppState>, req: Request<Body>, next: Next
         Ok(Some(ctx)) => ctx,
         _ => return next.run(req).await,
     };
-    let Some(block) = covering(&blocks, Some(ctx.wiki.id), ip, Utc::now()) else {
+    let Some(block) = covering(&blocks, Some(ctx.wiki.id), ip, OffsetDateTime::now_utc()) else {
         return next.run(req).await;
     };
     if !held(ctx.actor.effective_role(), ctx.actor.global) {
@@ -240,7 +240,7 @@ fn refusal(ctx: &crate::resolve::Ctx, block: &Block) -> Response {
     let text = match block.expires_at {
         Some(end) => ctx.t_with(
             "ipblock.refused_until",
-            &[("until", &end.format("%Y-%m-%d %H:%M UTC").to_string())],
+            &[("until", &crate::dates::stamp(end))],
         ),
         None => ctx.t("ipblock.refused"),
     };
@@ -253,11 +253,13 @@ fn refusal(ctx: &crate::resolve::Ctx, block: &Block) -> Response {
 pub async fn may_register(state: &AppState, headers: &HeaderMap, peer: SocketAddr) -> bool {
     let ip = crate::net::client_ip(headers, peer, state.config.trust_proxy);
     let blocks = current(&state.db).await;
-    if covering(&blocks, None, ip, Utc::now()).is_none() {
+    if covering(&blocks, None, ip, OffsetDateTime::now_utc()).is_none() {
         return true;
     }
     match crate::resolve::context(state, headers, None).await {
-        Ok(Some(ctx)) => covering(&blocks, Some(ctx.wiki.id), ip, Utc::now()).is_none(),
+        Ok(Some(ctx)) => {
+            covering(&blocks, Some(ctx.wiki.id), ip, OffsetDateTime::now_utc()).is_none()
+        }
         _ => true,
     }
 }
@@ -291,7 +293,7 @@ pub async fn admin_page(
     )
     .fetch_all(&state.db)
     .await?;
-    let now = Utc::now();
+    let now = OffsetDateTime::now_utc();
     let blocks: Vec<minijinja::Value> = rows
         .into_iter()
         .map(|row| {
@@ -302,7 +304,7 @@ pub async fn admin_page(
                 reason => row.reason,
                 by => row.by,
                 since => ctx.day(row.created_at),
-                until => row.expires_at.map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string()),
+                until => row.expires_at.map(crate::dates::stamp),
                 expired => row.expires_at.is_some_and(|t| t <= now),
             }
         })
@@ -361,7 +363,7 @@ pub async fn add(
         .find(|(id, _)| *id == form.duration)
         .map(|(_, days)| *days)
         .unwrap_or(None);
-    let expires_at = days.map(|d| Utc::now() + chrono::Duration::days(d));
+    let expires_at = days.map(|d| OffsetDateTime::now_utc() + time::Duration::days(d));
     let reason: String = form.reason.trim().chars().take(REASON_CHARS).collect();
     let id = Uuid::new_v4();
     // Blocking an address again replaces its length and reason.
@@ -392,7 +394,7 @@ pub async fn add(
             meta: json!({
                 "network": network.to_string(),
                 "reason": reason,
-                "expires_at": expires_at.map(|t| t.to_rfc3339()),
+                "expires_at": expires_at.map(crate::dates::rfc3339),
             }),
         },
     )
@@ -443,7 +445,7 @@ mod tests {
         raw.parse().unwrap()
     }
 
-    fn block(wiki: Uuid, network: &str, expires_at: Option<DateTime<Utc>>) -> Block {
+    fn block(wiki: Uuid, network: &str, expires_at: Option<OffsetDateTime>) -> Block {
         Block {
             wiki_id: wiki,
             network: network.parse().unwrap(),
@@ -455,7 +457,7 @@ mod tests {
     fn a_block_covers_its_address_or_range_on_its_wiki() {
         let wiki = Uuid::new_v4();
         let other = Uuid::new_v4();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let blocks = vec![
             block(wiki, "75.50.80.26/32", None),
             block(wiki, "198.51.100.0/24", None),
@@ -483,17 +485,17 @@ mod tests {
     #[test]
     fn an_expired_block_holds_no_one() {
         let wiki = Uuid::new_v4();
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         let blocks = vec![block(
             wiki,
             "203.0.113.5/32",
-            Some(now - chrono::Duration::minutes(1)),
+            Some(now - time::Duration::minutes(1)),
         )];
         assert!(covering(&blocks, Some(wiki), ip("203.0.113.5"), now).is_none());
         let blocks = vec![block(
             wiki,
             "203.0.113.5/32",
-            Some(now + chrono::Duration::days(1)),
+            Some(now + time::Duration::days(1)),
         )];
         assert!(covering(&blocks, Some(wiki), ip("203.0.113.5"), now).is_some());
     }
@@ -588,7 +590,7 @@ mod tests {
         }
         let blocks = load(&db).await.expect("load");
         assert_eq!(blocks.len(), 2, "the expired one is left out");
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
         assert!(covering(&blocks, Some(wiki), ip("75.50.80.26"), now).is_some());
         assert!(covering(&blocks, Some(wiki), ip("198.51.100.4"), now).is_some());
         assert!(covering(&blocks, Some(wiki), ip("203.0.113.9"), now).is_none());

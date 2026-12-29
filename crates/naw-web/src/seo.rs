@@ -264,7 +264,7 @@ pub(crate) struct Card<'a> {
     /// The page's other languages: (code, href), this one included.
     pub languages: Vec<(String, String)>,
     /// When the article last changed.
-    pub modified: Option<chrono::DateTime<chrono::Utc>>,
+    pub modified: Option<time::OffsetDateTime>,
 }
 
 /// The name people type for a wiki branded as one word: "FilianWIKI" is
@@ -325,7 +325,7 @@ fn structured_data(
         page["publisher"] = page["author"].clone();
     }
     if let Some(modified) = card.modified {
-        page["dateModified"] = serde_json::json!(modified.to_rfc3339());
+        page["dateModified"] = serde_json::json!(crate::dates::rfc3339(modified));
     }
     let graph = serde_json::json!({ "@context": "https://schema.org", "@graph": [site, page] });
     // A "</script>" inside a string would end the block early.
@@ -376,7 +376,7 @@ pub(crate) fn head(ctx: &Ctx, card: Card<'_>) -> minijinja::Value {
         og_locale => og_locale(&ctx.content_locale),
         alternates => alternates,
         x_default => x_default,
-        modified => card.modified.map(|m| m.to_rfc3339()),
+        modified => card.modified.map(crate::dates::rfc3339),
         json_ld => json_ld,
     }
 }
@@ -389,7 +389,7 @@ pub(crate) async fn card_for(
     title: &str,
     body_html: &str,
     href: String,
-    modified: Option<chrono::DateTime<chrono::Utc>>,
+    modified: Option<time::OffsetDateTime>,
 ) -> Result<minijinja::Value, AppError> {
     let languages = live_languages(&state.db, ctx, path)
         .await?
@@ -460,7 +460,7 @@ pub async fn robots_txt(
 }
 
 /// One language of a page in the sitemap, and when it last changed.
-type Version = (String, chrono::DateTime<chrono::Utc>);
+type Version = (String, time::OffsetDateTime);
 
 fn xml_escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -523,7 +523,7 @@ pub async fn sitemap(
             xml.push_str(&format!(
                 "<url><loc>{}</loc><lastmod>{}</lastmod>",
                 xml_escape(&loc),
-                at.format("%Y-%m-%d")
+                at.date()
             ));
             if links.len() > 1 {
                 for (other, href) in &links {
@@ -552,7 +552,7 @@ pub async fn sitemap(
         xml.push_str(&format!(
             "<url><loc>{}</loc><lastmod>{}</lastmod></url>\n",
             xml_escape(&loc),
-            row.at.format("%Y-%m-%d")
+            row.at.date()
         ));
     }
     xml.push_str("</urlset>\n");

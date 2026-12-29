@@ -156,7 +156,7 @@ pub async fn run(pool: &PgPool, command: Command) -> Result<String, Failure> {
             let verified_at = email
                 .as_ref()
                 .filter(|_| trust_email)
-                .map(|_| chrono::Utc::now());
+                .map(|_| time::OffsetDateTime::now_utc());
             let role = install.as_deref().unwrap_or("registered");
             sqlx::query!(
                 "INSERT INTO users (id, username, email, email_verified_at, password_hash,

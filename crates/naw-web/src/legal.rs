@@ -24,9 +24,9 @@
 use axum::extract::{Extension, Form, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use naw_core::error::AppError;
@@ -52,7 +52,7 @@ pub struct Policy {
     /// Tell readers about the latest version.
     pub notify: bool,
     /// When the version was last raised.
-    pub changed_at: Option<DateTime<Utc>>,
+    pub changed_at: Option<OffsetDateTime>,
     /// Signing in takes a ticked box.
     pub consent: bool,
     /// People may delete their own account from the settings.
@@ -73,8 +73,11 @@ impl Policy {
             notify: flag("notify", false),
             changed_at: field("changed_at")
                 .and_then(Value::as_str)
-                .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-                .map(|at| at.with_timezone(&Utc)),
+                .and_then(|raw| {
+                    time::OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339)
+                        .ok()
+                })
+                .map(|at| at.to_offset(time::UtcOffset::UTC)),
             consent: flag("consent", true),
             self_delete: flag("self_delete", true),
         }
@@ -84,7 +87,7 @@ impl Policy {
         json!({
             "version": self.version,
             "notify": self.notify,
-            "changed_at": self.changed_at.map(|at| at.to_rfc3339()),
+            "changed_at": self.changed_at.map(crate::dates::rfc3339),
             "consent": self.consent,
             "self_delete": self.self_delete,
         })
@@ -106,7 +109,12 @@ pub fn cookie_version(headers: &HeaderMap) -> i32 {
 
 /// Whether to tell this reader about the latest version: an account by what
 /// it accepted, anyone else by their cookie, and only while the change is new.
-pub fn notice_due(policy: &Policy, accepted: Option<i32>, cookie: i32, now: DateTime<Utc>) -> bool {
+pub fn notice_due(
+    policy: &Policy,
+    accepted: Option<i32>,
+    cookie: i32,
+    now: OffsetDateTime,
+) -> bool {
     if !policy.notify {
         return false;
     }
@@ -289,7 +297,7 @@ pub async fn admin_announce(
     let mut policy = Policy::of(&ctx.wiki.settings);
     policy.version = policy.version.saturating_add(1);
     policy.notify = form.notify.is_some();
-    policy.changed_at = Some(Utc::now());
+    policy.changed_at = Some(OffsetDateTime::now_utc());
     save(&state, &ctx, &policy).await?;
     // The admin announcing it has read it.
     if let Some(id) = ctx.actor.user_id {
@@ -688,8 +696,8 @@ pub async fn admin_delete(
 mod tests {
     use super::*;
 
-    fn now() -> DateTime<Utc> {
-        Utc::now()
+    fn now() -> OffsetDateTime {
+        OffsetDateTime::now_utc()
     }
 
     #[test]
@@ -710,9 +718,12 @@ mod tests {
             version: 3,
             notify: true,
             changed_at: Some(
-                DateTime::parse_from_rfc3339("2026-10-06T12:00:00Z")
-                    .unwrap()
-                    .with_timezone(&Utc),
+                time::OffsetDateTime::parse(
+                    "2026-10-06T12:00:00Z",
+                    &time::format_description::well_known::Rfc3339,
+                )
+                .unwrap()
+                .to_offset(time::UtcOffset::UTC),
             ),
             consent: false,
             self_delete: false,

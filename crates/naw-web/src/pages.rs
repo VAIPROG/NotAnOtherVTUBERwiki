@@ -719,7 +719,7 @@ pub(crate) struct FoundPage {
     pub revision_id: Uuid,
     pub body_md: String,
     pub summary: Option<String>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: time::OffsetDateTime,
     /// On a translation, the source language and the source revision it matches.
     pub translation_source_locale: Option<String>,
     pub translation_source_revision_id: Option<Uuid>,
@@ -1234,7 +1234,7 @@ pub async fn page(
                 seo => seo,
                 about => about,
                 locked => found.locked,
-                updated_at => found.updated_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+                updated_at => crate::dates::stamp(found.updated_at),
                 can_edit_this => ctx.actor.can_edit_page(found.protection),
                 // A guest whom signing in would let edit sees Edit, not the source.
                 edit_after_sign_in => !ctx.actor.is_signed_in()

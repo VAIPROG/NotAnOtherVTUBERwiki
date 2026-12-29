@@ -220,7 +220,9 @@ static UNWRITTEN: Mutex<Vec<Finished>> = Mutex::new(Vec::new());
 static RECENT: Mutex<VecDeque<Finished>> = Mutex::new(VecDeque::new());
 
 fn now_minute() -> i64 {
-    chrono::Utc::now().timestamp().div_euclid(60)
+    time::OffsetDateTime::now_utc()
+        .unix_timestamp()
+        .div_euclid(60)
 }
 
 /// Closes the current minute when the clock has moved past it.
@@ -420,7 +422,8 @@ pub(crate) async fn flush(state: &AppState) {
 }
 
 async fn write_minute(db: &sqlx::PgPool, minute: &Finished) -> Result<(), sqlx::Error> {
-    let at = chrono::DateTime::from_timestamp(minute.start * 60, 0).unwrap_or_default();
+    let at = time::OffsetDateTime::from_unix_timestamp(minute.start * 60)
+        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
     for (group, agg) in &minute.groups {
         let hist: Vec<i32> = agg
             .hist

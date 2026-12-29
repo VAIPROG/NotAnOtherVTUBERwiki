@@ -32,7 +32,7 @@ pub(crate) struct Draft {
     pub summary: String,
     pub body_md: String,
     pub base_revision_id: Option<Uuid>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: time::OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize)]
@@ -279,7 +279,7 @@ pub async fn list(
                 language => crate::translate::native_name(&ctx, &r.locale),
                 title => title,
                 excerpt => excerpt.chars().take(200).collect::<String>(),
-                at => format!("{}, {} UTC", ctx.day(r.updated_at), r.updated_at.format("%H:%M")),
+                at => format!("{}, {} UTC", ctx.day(r.updated_at), crate::dates::clock(r.updated_at)),
                 continue_href => continue_href,
             }
         })
@@ -408,7 +408,7 @@ pub(crate) async fn clear(
 pub(crate) fn notice(ctx: &Ctx, draft: &Draft, back: &str) -> minijinja::Value {
     minijinja::context! {
         id => draft.id.to_string(),
-        at => format!("{}, {} UTC", ctx.day(draft.updated_at), draft.updated_at.format("%H:%M")),
+        at => format!("{}, {} UTC", ctx.day(draft.updated_at), crate::dates::clock(draft.updated_at)),
         discard_action => format!("/drafts/{}/delete", draft.id),
         back => back,
     }

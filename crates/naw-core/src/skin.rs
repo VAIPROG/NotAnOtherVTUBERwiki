@@ -18,7 +18,7 @@ pub struct Loaded {
     pub messages: Arc<Catalog>,
     /// The skin's styles, scripts and fonts.
     pub assets: Arc<crate::assets::Assets>,
-    pub loaded_at: chrono::DateTime<chrono::Utc>,
+    pub loaded_at: time::OffsetDateTime,
     /// The file fingerprint this set was built from.
     pub fingerprint: u64,
 }
@@ -156,7 +156,7 @@ fn build(
         env,
         messages,
         assets,
-        loaded_at: chrono::Utc::now(),
+        loaded_at: time::OffsetDateTime::now_utc(),
         fingerprint,
     })
 }

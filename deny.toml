@@ -6,11 +6,6 @@ all-features = true
 
 [advisories]
 version = 2
-ignore = [
-  # Informational only. SQLx and object_store still require chrono.
-  # CI reports this explicitly and requires review on any version change.
-  { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 maintenance notice only, tracked until SQLx and object_store migration" },
-]
 
 [licenses]
 version = 2

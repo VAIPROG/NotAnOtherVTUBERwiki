@@ -442,7 +442,7 @@ async fn pending_rows(
                 curator => r.curator,
                 summary => r.summary,
                 at => ctx.day(r.created_at),
-                time => r.created_at.format("%H:%M").to_string(),
+                time => crate::dates::clock(r.created_at),
                 is_new => is_new,
                 outdated => outdated,
                 delta => delta,
@@ -492,7 +492,7 @@ async fn patrol_rows(state: &AppState, ctx: &Ctx) -> Result<Vec<minijinja::Value
                 author => r.author,
                 summary => r.summary,
                 at => ctx.day(r.created_at),
-                time => r.created_at.format("%H:%M").to_string(),
+                time => crate::dates::clock(r.created_at),
                 diff => r.prev_id.map(|prev| format!("{href}/diff?from={prev}&to={}", r.id)),
                 patrol_action => format!("{base}/{path}/patrol"),
             }
@@ -519,7 +519,7 @@ struct Pending {
     current: Option<Uuid>,
     edit_level: Option<String>,
     locked: bool,
-    created_at: chrono::DateTime<chrono::Utc>,
+    created_at: time::OffsetDateTime,
 }
 
 async fn load(db: &sqlx::PgPool, wiki_id: Uuid, id: Uuid) -> Result<Option<Pending>, AppError> {
@@ -1069,7 +1069,7 @@ pub(crate) async fn mine(
                 status_label => ctx.t(&format!("review.status_{}", r.review_status)),
                 note => r.review_note.filter(|n| !n.trim().is_empty()),
                 summary => r.summary.filter(|s| !s.trim().is_empty()),
-                at => format!("{}, {} UTC", ctx.day(r.created_at), r.created_at.format("%H:%M")),
+                at => format!("{}, {} UTC", ctx.day(r.created_at), crate::dates::clock(r.created_at)),
                 edit_href => (pending && r.base_revision_id.is_none()).then(|| format!("{href}/edit")),
                 withdraw_action => pending.then(|| format!("/drafts/review/{}/withdraw", r.id)),
             }

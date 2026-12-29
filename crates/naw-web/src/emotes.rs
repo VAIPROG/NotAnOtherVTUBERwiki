@@ -829,7 +829,7 @@ pub async fn admin_page(
             error => row.error,
             count => row.emote_count,
             skipped => row.skipped,
-            synced => row.synced_at.map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string()),
+            synced => row.synced_at.map(crate::dates::stamp),
         }
     })
     .collect();

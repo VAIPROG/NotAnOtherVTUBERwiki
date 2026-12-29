@@ -498,7 +498,7 @@ async fn recent_changes(
                     open => format!("/admin/review/{}", row.id),
                 }),
                 day => ctx.day(row.created_at),
-                time => row.created_at.format("%H:%M").to_string(),
+                time => crate::dates::clock(row.created_at),
             }
         })
         .collect();
@@ -889,7 +889,7 @@ async fn statistics(state: &AppState, ctx: &Ctx) -> Result<minijinja::Value, App
         .iter()
         .map(|d| {
             minijinja::context! {
-                day => d.day.format("%Y-%m-%d").to_string(),
+                day => d.day.to_string(),
                 edits => d.edits,
                 // Percent of the tallest day, at least a sliver for a day with edits.
                 height => if d.edits == 0 { 0 } else { (d.edits * 100 / peak).max(3) },

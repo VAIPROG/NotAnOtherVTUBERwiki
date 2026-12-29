@@ -32,12 +32,12 @@ fn slug_or_404(raw: &str) -> Option<String> {
     pages::slug_is_valid(&slug).then_some(slug)
 }
 
-fn time_of(at: chrono::DateTime<chrono::Utc>) -> String {
-    at.format("%H:%M").to_string()
+fn time_of(at: time::OffsetDateTime) -> String {
+    crate::dates::clock(at)
 }
 
-fn stamp(at: chrono::DateTime<chrono::Utc>) -> String {
-    at.format("%Y-%m-%d %H:%M UTC").to_string()
+fn stamp(at: time::OffsetDateTime) -> String {
+    crate::dates::stamp(at)
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -192,7 +192,7 @@ struct StoredRevision {
     summary: Option<String>,
     author: Option<String>,
     is_minor: bool,
-    created_at: chrono::DateTime<chrono::Utc>,
+    created_at: time::OffsetDateTime,
 }
 
 /// Who wrote an imported revision: `Ninamarie12 (Virtual YouTuber Wiki)`.
@@ -528,10 +528,7 @@ pub async fn revert(
     // Written in the reverting editor's language and kept as written.
     let summary = ctx.t_with(
         "history.restore_summary",
-        &[(
-            "when",
-            &target.created_at.format("%Y-%m-%d %H:%M UTC").to_string(),
-        )],
+        &[("when", &crate::dates::stamp(target.created_at))],
     );
     if let Some(conflict) = restore(
         &state,

@@ -25,7 +25,7 @@ struct Person {
     display_name: Option<String>,
     avatar_key: Option<String>,
     global_role: String,
-    created_at: chrono::DateTime<chrono::Utc>,
+    created_at: time::OffsetDateTime,
 }
 
 enum Lookup {
@@ -198,7 +198,7 @@ pub async fn show(
             minijinja::context! {
                 slug => row.slug,
                 title => row.title,
-                at => row.created_at.format("%Y-%m-%d").to_string(),
+                at => row.created_at.date().to_string(),
                 summary => row.summary,
             }
         })
@@ -217,7 +217,7 @@ pub async fn show(
         person_avatar => person.avatar_key.as_deref().map(crate::media::url_for_key),
         person_role => role_here,
         person_global => crate::perm::GlobalRole::parse(&person.global_role).as_str(),
-        person_joined => person.created_at.format("%Y-%m-%d").to_string(),
+        person_joined => person.created_at.date().to_string(),
         person_edits => edits,
         recent => recent,
         is_me => is_me,

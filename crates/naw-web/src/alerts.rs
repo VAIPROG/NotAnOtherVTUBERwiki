@@ -53,8 +53,8 @@ impl Rule {
 }
 
 struct Firing {
-    since: chrono::DateTime<chrono::Utc>,
-    last_sent: chrono::DateTime<chrono::Utc>,
+    since: time::OffsetDateTime,
+    last_sent: time::OffsetDateTime,
 }
 
 static FIRING: Mutex<Option<HashMap<Rule, Firing>>> = Mutex::new(None);
@@ -130,14 +130,14 @@ fn check() -> Vec<Finding> {
 /// cleared. Updates the remembered state.
 fn decide(
     found: &[Finding],
-    now: chrono::DateTime<chrono::Utc>,
+    now: time::OffsetDateTime,
     state: &mut HashMap<Rule, Firing>,
 ) -> (Vec<usize>, Vec<(Rule, i64)>) {
     let mut send = Vec::new();
     for (i, finding) in found.iter().enumerate() {
         match state.get_mut(&finding.rule) {
             Some(firing) => {
-                if (now - firing.last_sent).num_minutes() >= REPEAT_MINUTES {
+                if (now - firing.last_sent).whole_minutes() >= REPEAT_MINUTES {
                     firing.last_sent = now;
                     send.push(i);
                 }
@@ -158,7 +158,7 @@ fn decide(
     let cleared: Vec<(Rule, i64)> = state
         .iter()
         .filter(|(rule, _)| !still.contains(rule))
-        .map(|(rule, firing)| (*rule, (now - firing.since).num_minutes().max(1)))
+        .map(|(rule, firing)| (*rule, (now - firing.since).whole_minutes().max(1)))
         .collect();
     for (rule, _) in &cleared {
         state.remove(rule);
@@ -177,7 +177,7 @@ pub(crate) async fn evaluate(state: &AppState) {
             return;
         };
         let firing = guard.get_or_insert_with(HashMap::new);
-        decide(&found, chrono::Utc::now(), firing)
+        decide(&found, time::OffsetDateTime::now_utc(), firing)
     };
     for i in send {
         let finding = &found[i];
@@ -198,19 +198,19 @@ pub(crate) async fn evaluate(state: &AppState) {
 /// errors is one message, and the page has the rest.
 const NEW_ERRORS_PAUSE_MINUTES: i64 = 5;
 
-static LAST_NEW_ERRORS: Mutex<Option<chrono::DateTime<chrono::Utc>>> = Mutex::new(None);
+static LAST_NEW_ERRORS: Mutex<Option<time::OffsetDateTime>> = Mutex::new(None);
 
 /// Errors seen for the first time in a day, as they are stored.
 pub(crate) fn new_errors(state: &AppState, messages: Vec<String>) {
     if !bots::any() {
         return;
     }
-    let now = chrono::Utc::now();
+    let now = time::OffsetDateTime::now_utc();
     {
         let Ok(mut last) = LAST_NEW_ERRORS.lock() else {
             return;
         };
-        if last.is_some_and(|at| (now - at).num_minutes() < NEW_ERRORS_PAUSE_MINUTES) {
+        if last.is_some_and(|at| (now - at).whole_minutes() < NEW_ERRORS_PAUSE_MINUTES) {
             return;
         }
         *last = Some(now);
@@ -288,14 +288,14 @@ async fn broadcast(state: &AppState, key: &str, args: &[(&str, &str)]) {
 
 /// The rules currently firing, for the monitoring page: key and minutes.
 pub(crate) fn firing_now() -> Vec<(&'static str, i64)> {
-    let now = chrono::Utc::now();
+    let now = time::OffsetDateTime::now_utc();
     FIRING
         .lock()
         .ok()
         .and_then(|guard| {
             guard.as_ref().map(|map| {
                 map.iter()
-                    .map(|(rule, f)| (rule.key(), (now - f.since).num_minutes()))
+                    .map(|(rule, f)| (rule.key(), (now - f.since).whole_minutes()))
                     .collect()
             })
         })
@@ -316,26 +316,26 @@ mod tests {
     #[test]
     fn a_rule_alerts_once_repeats_late_and_says_when_it_clears() {
         let mut state = HashMap::new();
-        let t0 = chrono::Utc::now();
+        let t0 = time::OffsetDateTime::now_utc();
         let (send, cleared) = decide(&[finding(Rule::Errors)], t0, &mut state);
         assert_eq!((send.len(), cleared.len()), (1, 0), "first time: send");
         let (send, _) = decide(
             &[finding(Rule::Errors)],
-            t0 + chrono::Duration::minutes(5),
+            t0 + time::Duration::minutes(5),
             &mut state,
         );
         assert!(send.is_empty(), "still firing: quiet");
         let (send, _) = decide(
             &[finding(Rule::Errors)],
-            t0 + chrono::Duration::minutes(REPEAT_MINUTES + 1),
+            t0 + time::Duration::minutes(REPEAT_MINUTES + 1),
             &mut state,
         );
         assert_eq!(send.len(), 1, "a repeat once the pause is over");
-        let (send, cleared) = decide(&[], t0 + chrono::Duration::minutes(40), &mut state);
+        let (send, cleared) = decide(&[], t0 + time::Duration::minutes(40), &mut state);
         assert!(send.is_empty());
         assert_eq!(cleared.len(), 1, "cleared: one message");
         assert!(state.is_empty());
-        let (_, cleared) = decide(&[], t0 + chrono::Duration::minutes(41), &mut state);
+        let (_, cleared) = decide(&[], t0 + time::Duration::minutes(41), &mut state);
         assert!(cleared.is_empty(), "and only one");
     }
 }

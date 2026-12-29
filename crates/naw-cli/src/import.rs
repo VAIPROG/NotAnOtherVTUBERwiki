@@ -313,7 +313,7 @@ impl Writer {
             .revisions
             .first()
             .and_then(|r| timestamp(&r.timestamp))
-            .unwrap_or_else(chrono::Utc::now);
+            .unwrap_or_else(time::OffsetDateTime::now_utc);
         let inserted = sqlx::query!(
             "INSERT INTO pages (id, wiki_id, namespace, slug, title, locale, created_at)
              VALUES ($1, $2, ($3::text)::page_namespace, $4, $5, $6, $7)
@@ -426,10 +426,10 @@ fn split(path: &str) -> (&str, &str) {
     }
 }
 
-fn timestamp(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
-    chrono::DateTime::parse_from_rfc3339(s)
+fn timestamp(s: &str) -> Option<time::OffsetDateTime> {
+    time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
         .ok()
-        .map(|t| t.with_timezone(&chrono::Utc))
+        .map(|t| t.to_offset(time::UtcOffset::UTC))
 }
 
 /// A template's slug, or its address when the engine's template names

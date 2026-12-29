@@ -215,7 +215,7 @@ pub async fn finish_login(
     )
     .await
     .map_err(|_| AuthError::Upstream("username allocation failed".to_string()))?;
-    let email_verified_at = email.as_ref().map(|_| chrono::Utc::now());
+    let email_verified_at = email.as_ref().map(|_| time::OffsetDateTime::now_utc());
     sqlx::query!(
         "INSERT INTO users (id, username, email, email_verified_at, global_role)
          VALUES ($1, $2, $3, $4, 'registered')",

@@ -1,14 +1,18 @@
 //! Plain-text helpers for installations without custom JavaScript modules.
 use super::Call;
-use chrono::{Datelike, NaiveDate};
 use naw_core::html::escape;
+use time::Date;
 
-fn day(value: &str) -> Option<NaiveDate> {
-    let date = NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok()?;
+fn day(value: &str) -> Option<Date> {
+    let date = Date::parse(
+        value.trim(),
+        time::macros::format_description!("[year]-[month]-[day]"),
+    )
+    .ok()?;
     (1..=9999).contains(&date.year()).then_some(date)
 }
 
-fn years(start: NaiveDate, end: NaiveDate) -> Option<i32> {
+fn years(start: Date, end: Date) -> Option<i32> {
     if start > end {
         return None;
     }

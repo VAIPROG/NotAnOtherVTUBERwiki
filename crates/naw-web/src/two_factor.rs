@@ -67,7 +67,7 @@ fn sealing_key(state: &AppState) -> Option<[u8; 32]> {
 /// Where an account stands: its app, its bot, its recovery codes.
 struct Methods {
     /// When the app was confirmed; `None` while off or being set up.
-    app_since: Option<chrono::DateTime<chrono::Utc>>,
+    app_since: Option<time::OffsetDateTime>,
     /// A key being set up, sealed, not confirmed yet.
     setup: Option<Vec<u8>>,
     /// The bot way is switched on.
@@ -129,7 +129,7 @@ async fn take_code(
     .await?;
     if let Some(row) = row {
         let secret = key.and_then(|key| totp::open(&key, user_id, &row.secret_enc));
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         if let Some(step) = secret.and_then(|s| totp::verify(&s, code, now, row.last_step)) {
             let taken = sqlx::query!(
                 "UPDATE totp_credentials SET last_step = $2
@@ -862,7 +862,9 @@ mod tests {
     }
 
     fn now_code(secret: &[u8]) -> String {
-        let step = chrono::Utc::now().timestamp().div_euclid(totp::STEP_SECS);
+        let step = time::OffsetDateTime::now_utc()
+            .unix_timestamp()
+            .div_euclid(totp::STEP_SECS);
         format!("{:06}", totp::code_at(secret, step))
     }
 

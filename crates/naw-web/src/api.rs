@@ -14,9 +14,9 @@ use axum::Json;
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use naw_core::error::AppError;
@@ -291,7 +291,7 @@ fn batch_paths(input: &str) -> Option<Vec<&str>> {
     Some(paths)
 }
 
-type Summary = (String, String, Uuid, DateTime<Utc>);
+type Summary = (String, String, Uuid, OffsetDateTime);
 
 async fn summaries(
     db: &sqlx::PgPool,
@@ -337,7 +337,7 @@ pub async fn batch(
     let rows = summaries(&state.db, ctx.wiki.id, &locale, &paths).await?;
     let items: Vec<_> = paths.into_iter().map(|path| {
         match rows.iter().find(|r| r.0 == path) {
-            Some((_,title,revision,updated_at)) => json!({"path":path,"title":title,"revision":revision,"updated_at":updated_at,"url":page_url(&ctx,&locale,path)}),
+            Some((_,title,revision,updated_at)) => json!({"path":path,"title":title,"revision":revision,"updated_at":crate::dates::rfc3339(updated_at),"url":page_url(&ctx,&locale,path)}),
             None => json!({"path":path,"missing":true}),
         }
     }).collect();
@@ -503,7 +503,7 @@ pub async fn list(
                 "locale": r.locale,
                 "url": page_url(&ctx, &loc, &path),
                 "revision": r.revision,
-                "updated_at": r.updated_at,
+                "updated_at": crate::dates::rfc3339(r.updated_at),
             }))
         })
         .collect();
@@ -657,10 +657,10 @@ pub async fn page(
         "title": found.title,
         "locale": locale,
         "url": page_url(&ctx, &locale, &path),
-        "updated_at": found.updated_at,
+        "updated_at": crate::dates::rfc3339(found.updated_at),
         "revision": {
             "id": found.revision_id,
-            "created_at": rev.created_at,
+            "created_at": crate::dates::rfc3339(rev.created_at),
             "summary": rev.summary,
             "minor": rev.is_minor,
             "author": author(rev.username, rev.display_name, rev.imported_author, rev.imported_from),
@@ -690,7 +690,8 @@ pub struct HistoryQuery {
     locale: Option<String>,
     limit: Option<i64>,
     /// The `created_at` of the last revision in the previous answer.
-    before: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    before: Option<OffsetDateTime>,
 }
 
 pub async fn history(
@@ -741,7 +742,7 @@ pub async fn history(
         .map(|r| {
             json!({
                 "id": r.id,
-                "created_at": r.created_at,
+                "created_at": crate::dates::rfc3339(r.created_at),
                 "summary": r.summary,
                 "minor": r.is_minor,
                 "bytes": r.bytes,
@@ -797,7 +798,7 @@ pub async fn revision(
     let loc = r.locale.clone().unwrap_or_default();
     Ok(ok(json!({
         "id": id,
-        "created_at": r.created_at,
+        "created_at": crate::dates::rfc3339(r.created_at),
         "summary": r.summary,
         "minor": r.is_minor,
         "current": r.current,
@@ -825,7 +826,7 @@ pub(crate) struct ArticleHit {
     pub slug: String,
     pub title: String,
     pub locale: Option<String>,
-    updated_at: DateTime<Utc>,
+    updated_at: OffsetDateTime,
     score: f64,
     pub snippet: String,
 }
@@ -914,7 +915,7 @@ pub async fn search(
                 "title": r.title,
                 "locale": r.locale,
                 "url": page_url(&ctx, &loc, &path),
-                "updated_at": r.updated_at,
+                "updated_at": crate::dates::rfc3339(r.updated_at),
                 "score": (r.score * 1000.0).round() / 1000.0,
                 // HTML: the text escaped, the matched words in <mark>
                 "snippet": naw_core::search::clean_snippet(&r.snippet),
@@ -932,7 +933,8 @@ pub async fn search(
 pub struct RecentQuery {
     locale: Option<String>,
     limit: Option<i64>,
-    before: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    before: Option<OffsetDateTime>,
 }
 
 pub async fn recent(
@@ -983,7 +985,7 @@ pub async fn recent(
             let loc = r.locale.clone().unwrap_or_default();
             Some(json!({
                 "revision": r.id,
-                "created_at": r.created_at,
+                "created_at": crate::dates::rfc3339(r.created_at),
                 "summary": r.summary,
                 "minor": r.is_minor,
                 "bytes": r.bytes,

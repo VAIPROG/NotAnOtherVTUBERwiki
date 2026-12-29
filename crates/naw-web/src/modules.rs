@@ -583,7 +583,7 @@ async fn wiki_value(state: &AppState, ctx: &Ctx) -> Result<Value, AppError> {
     Ok(json!({
         "name": ctx.wiki.name,
         "lang": ctx.content_locale,
-        "today": chrono::Utc::now().format("%Y-%m-%d").to_string(),
+        "today": time::OffsetDateTime::now_utc().date().to_string(),
         "stats": stats,
     }))
 }

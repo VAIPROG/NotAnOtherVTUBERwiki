@@ -35,30 +35,57 @@ pub trait StorageBackend: fmt::Debug + Send + Sync {
 
 #[derive(Debug)]
 pub struct LocalStorage {
-    store: object_store::local::LocalFileSystem,
+    root: std::sync::Arc<cap_tempfile::cap_std::fs::Dir>,
 }
 
 impl LocalStorage {
     pub fn new(root: &str) -> Result<Self, AppError> {
         std::fs::create_dir_all(root)
             .map_err(|err| AppError::Config(format!("storage root {root}: {err}")))?;
-        let store = object_store::local::LocalFileSystem::new_with_prefix(root)
-            .map_err(|err| AppError::Config(err.to_string()))?;
-        Ok(Self { store })
+        let dir = cap_tempfile::cap_std::fs::Dir::open_ambient_dir(
+            root,
+            cap_tempfile::ambient_authority(),
+        )
+        .map_err(|err| AppError::Config(err.to_string()))?;
+        Ok(Self { root: dir.into() })
+    }
+
+    // Resolve all file operations relative to the open directory handle.
+    // A symlink may not lead a read or write outside the configured root.
+    async fn run<T: Send + 'static>(
+        &self,
+        key: &str,
+        operation: impl FnOnce(&cap_tempfile::cap_std::fs::Dir, &str) -> std::io::Result<T>
+        + Send
+        + 'static,
+    ) -> Result<T, AppError> {
+        if key.split('/').any(|part| {
+            matches!(part, "" | "." | "..")
+                || part.contains(['\\', ':'])
+                || part.chars().any(char::is_control)
+        }) {
+            return Err(AppError::Internal);
+        }
+        let root = self.root.clone();
+        let key = key.to_owned();
+        tokio::task::spawn_blocking(move || operation(&root, &key))
+            .await
+            .map_err(storage_error)?
+            .map_err(storage_error)
     }
 }
 
-/// Parses a server-built key; a malformed one fails instead of escaping the root.
-fn object_path(key: &str) -> Result<object_store::path::Path, AppError> {
-    object_store::path::Path::parse(key).map_err(|err| {
-        tracing::error!(error = %err, "invalid storage key");
-        AppError::Internal
-    })
-}
-
-fn storage_error(err: object_store::Error) -> AppError {
+fn storage_error(err: impl fmt::Display) -> AppError {
     tracing::error!(error = %err, "storage operation failed");
     AppError::Internal
+}
+
+fn optional<T>(result: std::io::Result<T>) -> std::io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
 }
 
 #[async_trait]
@@ -68,44 +95,64 @@ impl StorageBackend for LocalStorage {
     }
 
     async fn put(&self, key: &str, data: Vec<u8>) -> Result<(), AppError> {
-        use object_store::ObjectStoreExt;
-        self.store
-            .put(&object_path(key)?, object_store::PutPayload::from(data))
-            .await
-            .map(|_| ())
-            .map_err(storage_error)
+        self.run(key, move |root, key| {
+            use std::io::Write;
+            let (parent, name) = key.rsplit_once('/').unwrap_or((".", key));
+            root.create_dir_all(parent)?;
+            let dir = root.open_dir(parent)?;
+            let mut temp = cap_tempfile::TempFile::new(&dir)?;
+            temp.write_all(&data)?;
+            temp.replace(name)
+        })
+        .await
     }
 
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, AppError> {
-        use object_store::ObjectStoreExt;
-        match self.store.get(&object_path(key)?).await {
-            Ok(result) => Ok(Some(result.bytes().await.map_err(storage_error)?.to_vec())),
-            Err(object_store::Error::NotFound { .. }) => Ok(None),
-            Err(err) => Err(storage_error(err)),
-        }
+        self.run(key, |root, key| optional(root.read(key))).await
     }
 
     async fn exists(&self, key: &str) -> Result<bool, AppError> {
-        use object_store::ObjectStoreExt;
-        match self.store.head(&object_path(key)?).await {
-            Ok(_) => Ok(true),
-            Err(object_store::Error::NotFound { .. }) => Ok(false),
-            Err(err) => Err(storage_error(err)),
-        }
+        self.run(key, |root, key| root.try_exists(key)).await
     }
 
     async fn delete(&self, key: &str) -> Result<(), AppError> {
-        use object_store::ObjectStoreExt;
-        match self.store.delete(&object_path(key)?).await {
-            Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
-            Err(err) => Err(storage_error(err)),
-        }
+        self.run(key, |root, key| optional(root.remove_file(key)).map(|_| ()))
+            .await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn storage_preserves_existing_paths_and_rejects_escapes() {
+        let root = std::env::temp_dir().join(format!("naw-{}", uuid::Uuid::new_v4()));
+        let storage = LocalStorage::new(root.to_str().unwrap()).unwrap();
+        std::fs::write(root.join("old"), b"old").unwrap();
+        assert_eq!(storage.get("old").await.unwrap().unwrap(), b"old");
+        storage.put("old", b"new".to_vec()).await.unwrap();
+        assert_eq!(std::fs::read(root.join("old")).unwrap(), b"new");
+        for bad in [
+            "",
+            "/absolute",
+            "../escape",
+            "x/../y",
+            "x//y",
+            r"x\y",
+            "C:/file",
+        ] {
+            assert!(storage.get(bad).await.is_err());
+            assert!(storage.put(bad, vec![]).await.is_err());
+            assert!(storage.delete(bad).await.is_err());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("..", root.join("outside")).unwrap();
+            assert!(storage.put("outside/escape", vec![]).await.is_err());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test]
     async fn local_storage_round_trips() {

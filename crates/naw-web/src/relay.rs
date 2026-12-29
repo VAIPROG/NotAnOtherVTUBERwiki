@@ -178,7 +178,7 @@ fn relay_cookie(secret: &str, secure: bool, max_age: u64) -> Option<HeaderValue>
 }
 
 fn minutes_ago(created: i64) -> i64 {
-    ((chrono::Utc::now().timestamp() - created) / 60).max(0)
+    ((time::OffsetDateTime::now_utc().unix_timestamp() - created) / 60).max(0)
 }
 
 #[derive(Default)]
@@ -316,7 +316,7 @@ pub async fn start(
         next: safe_next(Some(form.next.as_str())),
         device: crate::settings::device_label(user_agent),
         ip: ip.to_string(),
-        created: chrono::Utc::now().timestamp(),
+        created: time::OffsetDateTime::now_utc().unix_timestamp(),
         approved_by: None,
         approver_name: None,
         token_digest: None,
