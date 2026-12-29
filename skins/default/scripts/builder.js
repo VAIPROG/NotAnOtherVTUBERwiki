@@ -281,7 +281,7 @@ function mount(dialog) {
         const res = await fetch("/api/complete?kind=template&q=" + encodeURIComponent(query));
         if (!res.ok || res.redirected) throw Error();
         const items = await res.json();
-        if (request !== lookup || !dialog.open) return;
+        if (request !== lookup || dialog.hidden) return;
         if (!items.length) matches.textContent = t.noresults;
         for (const item of items) {
           const select = () => {
@@ -401,6 +401,7 @@ function mount(dialog) {
   }
   open.hidden = false;
   open.title = open.dataset.hint;
+  let scrollY = 0;
   open.onclick = () => {
     base = area.value;
     from = area.selectionStart;
@@ -413,7 +414,11 @@ function mount(dialog) {
     byId("call-notice").textContent = "";
     drafts.clear();
     save.textContent = found ? t.update : t.insert;
-    dialog.showModal();
+    scrollY = window.scrollY;
+    dialog.hidden = false;
+    document.body.classList.add("building-block");
+    byId("call-heading").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
     if (found) {
       from = found.from;
       to = found.to;
@@ -423,14 +428,24 @@ function mount(dialog) {
       choose(id || (found.module ? "custom" : "template"), { name: found.name, text: found.yaml });
     } else choose("card:show");
   };
-  dialog.onclose = () => {
+  const closeBuilder = () => {
+    dialog.hidden = true;
+    document.body.classList.remove("building-block");
+    open.focus({ preventScroll: true });
+    window.scrollTo(0, scrollY);
     version++;
     lookup++;
     pending?.abort();
     clearTimeout(timer);
     clearTimeout(searchTimer);
   };
-  dialog.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => dialog.close()));
+  document.addEventListener("keydown", (event) => {
+    if (!dialog.hidden && event.key === "Escape" && !event.defaultPrevented && !event.isComposing) {
+      event.preventDefault();
+      closeBuilder();
+    }
+  });
+  dialog.querySelectorAll("[data-close]").forEach((b) => (b.onclick = closeBuilder));
   dialog.querySelectorAll("[data-mode]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -460,12 +475,12 @@ function mount(dialog) {
     const before = from && base[from - 1] !== "\n" ? "\n" : "";
     const after = to < base.length && base[to] !== "\n" ? "\n" : "";
     area.setRangeText(before + source + after, from, to, "end");
-    dialog.close();
+    closeBuilder();
     area.focus();
     area.dispatchEvent(new Event("input", { bubbles: true }));
   };
 }
 if (typeof document !== "undefined") {
   const dialog = document.getElementById("call-builder");
-  if (dialog && dialog.showModal) mount(dialog);
+  if (dialog) mount(dialog);
 }

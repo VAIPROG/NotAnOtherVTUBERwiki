@@ -10,7 +10,6 @@
 {% if show_slug and starters is defined and starters %}
 {# Starter templates: a page type with its card and sections already laid out. #}
 <nav class="starter-picker" aria-label="{{ t('template.start_from') }}">
-  <span class="muted-cell">{{ t("template.start_from") }}</span>
   <a href="{{ base }}/new"{% if not (starters | selectattr("current") | list) %} aria-current="page"{% endif %}>{{ t("template.blank") }}</a>
   {% for s in starters %}<a href="{{ s.href }}"{% if s.current %} aria-current="page"{% endif %}{% if s.note %} title="{{ s.note }}"{% endif %}><svg class="icon" aria-hidden="true"><use href="#i-template" /></svg>{{ s.label }}</a>{% endfor %}
 </nav>
@@ -56,15 +55,6 @@
   the difference between two people editing and one person's work vanishing.
 #}
 <input type="hidden" name="base_revision" value="{{ base_revision }}" />
-{% if show_slug %}
-<label class="field">{{ t("editor.slug") }}
-<input class="field-input" name="slug" value="{{ slug }}" maxlength="109" required{% if slug_invalid is defined and slug_invalid %} aria-invalid="true" aria-describedby="form-error" autofocus{% endif %} />
-<span class="field-note">{{ t("template.slug_note") }}</span>
-</label>
-{% elif slug %}
-{# So the preview renders a template the way its own page shows it. #}
-<input type="hidden" name="slug" value="{{ slug }}" />
-{% endif %}
 {% if fixed_title %}
 <input type="hidden" name="title" value="{{ title_value }}" />
 {% else %}
@@ -72,17 +62,31 @@
 <input class="field-input" name="title" value="{{ title_value }}" maxlength="200" required />
 </label>
 {% endif %}
+<div class="editor-meta">
+{% if show_slug %}
+<label class="field">{{ t("editor.slug") }}
+<input class="field-input" name="slug" value="{{ slug }}" maxlength="109" required{% if slug_invalid is defined and slug_invalid %} aria-invalid="true" aria-describedby="form-error" autofocus{% endif %} />
+</label>
+{% elif slug %}
+{# So the preview renders a template the way its own page shows it. #}
+<input type="hidden" name="slug" value="{{ slug }}" />
+{% endif %}
 {% if form_locale and locale_options and locale_options | length > 1 %}
 <label class="field">{{ t("editor.locale") }}
 <select class="field-input" name="locale">
   {% for option in locale_options %}<option value="{{ option.code }}" lang="{{ option.code }}" {% if option.code == form_locale %}selected{% endif %}>{{ option.name }}</option>{% endfor %}
 </select>
-<span class="field-note">{{ t("editor.locale_note") }}</span>
 </label>
 {% endif %}
-<label class="field">{{ t("editor.summary") }}
-<input class="field-input" name="summary" value="{{ summary_value }}" maxlength="200" />
-</label>
+</div>
+{% if show_slug %}
+<details class="editor-guidance"><summary>{{ t("editor.address_help") }}</summary>
+<p>{{ t("template.slug_note") }}</p>
+{% if form_locale and locale_options and locale_options | length > 1 %}<p>{{ t("editor.locale_note") }}</p>{% endif %}
+</details>
+{% elif form_locale and locale_options and locale_options | length > 1 %}
+<p class="field-note">{{ t("editor.locale_note") }}</p>
+{% endif %}
 {#
   The editor frame: a toolbar, the text, a status line. The toolbar needs a
   script, so it shows only once the page script reveals it; without one the
@@ -91,7 +95,7 @@
   that both the page script and the rich editor understand.
 #}
 {% set builder_js = asset("scripts/builder.js") %}
-{% if builder_js %}<button hidden type="button" class="button-preview" id="open-builder" data-hint="{{ t('builder.edit') }}" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-template" /></svg>{{ t("builder.open") }}</button><span id="call-notice" role="alert"></span>{% endif %}
+{% if builder_js %}<button hidden type="button" class="button-preview" id="open-builder" data-hint="{{ t('builder.edit') }}" aria-controls="call-builder"><svg class="icon" aria-hidden="true"><use href="#i-template" /></svg>{{ t("builder.open") }}</button><span id="call-notice" role="alert"></span>{% endif %}
 <p class="field editor-label"><label for="body-md">{{ t("editor.body") }}</label></p>
 <div class="editor-frame" id="editor-frame">
 <div class="editor-bar" id="editor-bar" role="toolbar" aria-label="{{ t('editor.toolbar') }}" hidden>
@@ -147,7 +151,7 @@
       <label class="eb-switch eb-wide-only"><input type="checkbox" id="split-mode" /><span class="eb-switch-track" aria-hidden="true"></span><svg class="icon" aria-hidden="true"><use href="#i-layout-columns" /></svg><span>{{ t("editor.split_switch") }}<small>{{ t("editor.split_note") }}</small></span></label>
     </div>
   </details>
-  <input type="file" id="image-file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" multiple hidden
+  <input type="file" id="image-file" data-done="{{ t('editor.upload_done') }}" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" multiple hidden
          data-max="{{ upload_max }}" data-too-large="{{ t('media.refused_too_large', max=upload_max_mb) }}"
          data-uploading="{{ t('media.uploading', name='{name}') }}" data-failed="{{ t('media.failed') }}"
          data-not-image="{{ t('media.refused_type') }}" />
@@ -170,10 +174,10 @@
           data-max="{{ body_max }}" data-too-large="{{ t('editor.body_too_large', max=body_max_mb) }}">{{ body_md }}</textarea>
 <div class="editor-status" id="editor-status" aria-live="off" data-format="{{ t('editor.status', words='{words}', chars='{chars}', line='{line}', col='{col}') }}"></div>
 </div>
-<p class="field-note editor-media-note"><a href="{{ base }}/media" target="_blank" rel="noopener">{{ t("media.upload_link") }}</a> · <a href="{{ base }}/emotes" target="_blank" rel="noopener">{{ t("emotes.title") }}</a> <span id="upload-notice"><span class="editor-media-status" id="image-status" role="status"></span><button type="button" hidden id="retry-file">{{ t("editor.choose_file") }}</button><button type="button" hidden id="hide-upload" aria-label="{{ t('formats.close') }}">×</button></span></p>
+<p class="field-note editor-media-note"><a href="{{ base }}/media" target="_blank" rel="noopener">{{ t("media.upload_link") }}</a> <a href="{{ base }}/emotes" target="_blank" rel="noopener">{{ t("emotes.title") }}</a> <span id="upload-notice"><span class="editor-media-status" id="image-status" role="status"></span><button type="button" hidden id="retry-file">{{ t("editor.choose_file") }}</button><button type="button" hidden id="hide-upload" aria-label="{{ t('formats.close') }}">×</button></span></p>
 {# Filled and shown by the editor script when a save would leave links to
    pages that do not exist. #}
-<div class="redlink-warn" id="redlink-warn" role="alertdialog" aria-labelledby="redlink-warn-title" data-more="{{ t('editor.redlinks_more', n='{n}') }}" data-bad="{{ t('editor.redlinks_bad') }}" hidden>
+<div class="redlink-warn" id="redlink-warn" role="region" aria-labelledby="redlink-warn-title" data-more="{{ t('editor.redlinks_more', n='{n}') }}" data-bad="{{ t('editor.redlinks_bad') }}" hidden>
   <p class="redlink-warn-title" id="redlink-warn-title"><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg>{{ t("editor.redlinks_title") }}</p>
   <ul data-redlink-list></ul>
   <p class="field-note">{{ t("editor.redlinks_note") }}</p>
@@ -189,6 +193,10 @@
 <details class="edit-options">
   <summary class="button-preview"><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>{{ t("editor.options") }}<span class="edit-options-on" hidden></span><svg class="icon eb-chevron" aria-hidden="true"><use href="#i-chevron-down" /></svg></summary>
   <div class="eb-menu eb-menu-switches edit-options-panel">
+<label class="field">{{ t("editor.summary") }}
+<input class="field-input" name="summary" value="{{ summary_value }}" maxlength="200" />
+</label>
+
     {% if not fixed_title %}<label class="eb-switch"><input type="checkbox" name="minor" value="1" /><span class="eb-switch-track" aria-hidden="true"></span><span>{{ t("editor.minor") }}<small>{{ t("editor.minor_note") }}</small></span></label>{% endif %}
     {% if translation_of %}<label class="eb-switch"><input type="checkbox" name="synced" value="1" /><span class="eb-switch-track" aria-hidden="true"></span><span>{{ t("translate.synced", source=translation_of) }}<small>{{ t("editor.synced_note") }}</small></span></label>{% endif %}
     <strong>{{ t("editor.preferences") }}</strong>
@@ -218,12 +226,12 @@
 </select>
 </label>
 {% endif %}
-<div id="live-preview" class="preview-body"><p>{{ t("editor.live_preview_hint") }}</p></div>
+<div id="live-preview" class="preview-body" data-failed="{{ t('editor.preview_failed') }}"><p>{{ t("editor.live_preview_hint") }}</p></div>
 </div>
 </div>
 {% if builder_js %}
 <link rel="stylesheet" href="{{ asset('styles/builder.css') }}" />
-<dialog id="call-builder" aria-labelledby="call-heading">
+<section hidden id="call-builder" aria-labelledby="call-heading">
   <div id="call-labels" hidden
     data-insert="{{ t('builder.insert') }}"
     data-update="{{ t('builder.update') }}"
@@ -272,7 +280,7 @@
     data-fieldhint="{{ t('builder.fieldhint') }}"
     data-errorselection="{{ t('builder.errorselection') }}"
     data-noresults="{{ t('builder.noresults') }}"></div>
-  <header><strong id="call-heading">{{ t("builder.heading") }}</strong>
+  <header><strong id="call-heading" tabindex="-1">{{ t("builder.heading") }}</strong>
     <button type="button" data-close aria-label="{{ t('builder.cancel') }}">×</button>
   </header>
   <div class="call-columns">
@@ -307,7 +315,7 @@
     <button type="button" class="button-preview" data-close>{{ t("builder.cancel") }}</button>
     <button type="button" class="button-save" id="call-save"></button>
   </footer>
-</dialog>
+</section>
 <script type="module" nonce="{{ csp_nonce() }}" src="{{ builder_js }}"></script>
 {% endif %}
 {% if asset("scripts/formats.js") %}
@@ -337,6 +345,17 @@
   var area = document.getElementById("body-md");
   var selbar = document.getElementById("selbar");
   if (!area) return;
+  var starters = document.querySelector(".starter-picker");
+  if (starters) {
+    var choices = document.createElement("select");
+    choices.className = "starter-select field-input";
+    choices.setAttribute("aria-label", starters.getAttribute("aria-label"));
+    starters.querySelectorAll("a").forEach(function (a) {
+      choices.add(new Option(a.textContent.trim(), a.href, false, a.hasAttribute("aria-current")));
+    });
+    choices.onchange = function () { location.assign(choices.value); };
+    starters.append(choices);
+  }
   // The toolbar works only with a script, so it appears with one.
   var bar = document.getElementById("editor-bar");
   if (bar) {
@@ -392,14 +411,16 @@
       try { localStorage.setItem(key, String(input.checked)); } catch (_) {}
     });
   });
-  // The options button shows a dot while any option is on.
+  // The dot signals revision metadata, independent of device preferences.
   var options = document.querySelector(".edit-options");
   if (options) {
     var dot = options.querySelector(".edit-options-on");
     var mark = function () {
-      if (dot) dot.hidden = !options.querySelector("input[name]:checked");
+      var summary = options.querySelector("input[name=summary]");
+      if (dot) dot.hidden = !options.querySelector("input[name]:checked") && !(summary && summary.value.trim());
     };
-    options.addEventListener("change", mark);
+    options.addEventListener("input", mark);
+    options.addEventListener("toggle", mark);
     mark();
   }
   function surround(before, after) {
@@ -535,6 +556,7 @@
   // endpoint answers the no-script page.
   var imageBtn = document.querySelector("button[data-image]");
   var imageFile = document.getElementById("image-file");
+  var uploadTimer;
   var imageStatus = document.getElementById("image-status");
   if (imageBtn && imageFile && window.fetch && window.FormData) {
     imageBtn.hidden = false;
@@ -542,9 +564,12 @@
     var notice = document.getElementById("upload-notice");
     var retryFile = document.getElementById("retry-file");
     var hideUpload = document.getElementById("hide-upload");
-    var say = function (text, progress) {
+    var say = function (text, progress, success) {
+      clearTimeout(uploadTimer);
       if (!imageStatus) return;
-      var problem = !!text && !progress;
+      var problem = !!text && !progress && !success;
+      notice.classList.toggle("upload-done", !!success);
+      if (success) uploadTimer = setTimeout(function () { say(""); }, 3200);
       notice.classList.toggle("upload-error", problem);
       retryFile.hidden = hideUpload.hidden = !problem;
       imageStatus.textContent = text;
@@ -585,7 +610,7 @@
         chain = chain.then(function () { return uploadOne(file); })
           .then(function (problem) { if (problem) problems.push(problem); });
       });
-      return chain.then(function () { say(problems.join(" · ")); });
+      return chain.then(function () { if (problems.length) say(problems.join(" · ")); else if (files.length) say(imageFile.dataset.done, false, true); });
     };
     imageFile.addEventListener("change", function () {
       uploadAll(Array.prototype.slice.call(imageFile.files || [])).then(function () { imageFile.value = ""; });
@@ -644,7 +669,7 @@
         body: "url=" + encodeURIComponent(url)
       }).then(function (res) {
         return res.json().then(function (json) {
-          if (res.ok && json.markdown) { insertSnippet(json.markdown + "\n"); importUrl.value = ""; say(""); }
+          if (res.ok && json.markdown) { insertSnippet(json.markdown + "\n"); importUrl.value = ""; say(imageFile.dataset.done, false, true); }
           else say(json.error || imageFile.dataset.failed);
         });
       }).catch(function () { say(imageFile.dataset.failed); });
@@ -796,21 +821,14 @@
       if (serverTimer) clearTimeout(serverTimer);
       serverTimer = setTimeout(autosave, 2000);
     });
-    form.addEventListener("submit", function (ev) {
-      var sub = ev.submitter;
-      // the preview keeps the draft; saving hands the text to the server
-      if (sub && sub.hasAttribute("formaction")) { saveDraft(); autosave(); return; }
-      // saving: no autosave may land after it and bring the draft back
-      if (serverTimer) clearTimeout(serverTimer);
-      draftKind = null;
-      try { store.removeItem(draftKey); } catch (e) {}
-    });
+
   }
 
   var preview = document.getElementById("live-preview");
   var previewBox = document.querySelector(".live-preview");
   var previewToggle = document.getElementById("preview-mode");
   var splitToggle = document.getElementById("split-mode");
+  var previewRequest = null;
   var timer = null;
   // The live preview can be turned off: then it is neither shown nor asked
   // for. Side by side puts it next to the text on a wide screen. Both
@@ -823,7 +841,7 @@
   }
   function previewOn() { return !previewToggle || previewToggle.checked; }
   function applyLayout() {
-    if (previewBox) previewBox.hidden = !previewOn();
+    if (previewBox) previewBox.hidden = !previewOn() || (!area.value.trim() && !document.getElementById("preview-on"));
     document.documentElement.classList.toggle("editor-split", previewOn() && !!splitToggle && splitToggle.checked);
   }
   if (previewToggle) {
@@ -831,7 +849,7 @@
     previewToggle.addEventListener("change", function () {
       remember("naw-preview", previewToggle.checked);
       applyLayout();
-      if (previewToggle.checked) livePreview();
+      livePreview();
     });
   }
   if (splitToggle) {
@@ -843,7 +861,15 @@
   }
   applyLayout();
   function livePreview() {
+    if (previewRequest) previewRequest.abort();
     if (!preview || !previewOn()) return;
+    if (!area.value.trim() && !document.getElementById("preview-on")) {
+      previewBox.hidden = true;
+      return;
+    }
+    previewBox.hidden = false;
+    var request = new AbortController();
+    previewRequest = request;
     var body = new URLSearchParams();
     body.set("title", "Preview");
     body.set("body_md", area.value);
@@ -852,19 +878,24 @@
     var onPage = document.getElementById("preview-on");
     if (onPage && onPage.value) body.set("on_page", onPage.value);
     fetch("/preview?fragment=1", {
+      signal: request.signal,
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString()
     }).then(function (res) {
+      if (!res.ok || res.redirected || !res.headers.get("content-type")?.includes("text/html")) throw new Error("preview");
       return res.text();
     }).then(function (html) {
-      preview.innerHTML = html;
-    }).catch(function () {});
+      if (!request.signal.aborted) preview.innerHTML = html;
+    }).catch(function () {
+      if (!request.signal.aborted) preview.textContent = preview.dataset.failed;
+    });
   }
   var onPageSelect = document.getElementById("preview-on");
   if (onPageSelect) onPageSelect.addEventListener("change", livePreview);
   area.addEventListener("input", function () {
     if (!previewOn()) return;
+    if (previewRequest) previewRequest.abort();
     if (timer) clearTimeout(timer);
     timer = setTimeout(livePreview, 400);
   });
@@ -878,6 +909,8 @@
   var warn = document.getElementById("redlink-warn");
   if (form && warn) {
     var checked = null;
+    var latestCheck = 0;
+    area.addEventListener("input", function () { warn.hidden = true; latestCheck++; });
     var save = function (submitter) {
       checked = area.value;
       if (form.requestSubmit) form.requestSubmit(submitter || undefined);
@@ -892,10 +925,13 @@
       area.focus();
     });
     form.addEventListener("submit", function (ev) {
+      if (ev.defaultPrevented) return;
       var by = ev.submitter;
       if (by && by.getAttribute("formaction")) return;
       if (checked === area.value) return;
       ev.preventDefault();
+      var snapshotText = area.value;
+      var checkId = ++latestCheck;
       var body = new URLSearchParams();
       body.set("title", "Preview");
       body.set("body_md", area.value);
@@ -909,6 +945,7 @@
         if (!res.ok) throw new Error("preview " + res.status);
         return res.text();
       }).then(function (html) {
+        if (checkId !== latestCheck || area.value !== snapshotText) return;
         var doc = new DOMParser().parseFromString(html, "text/html");
         var seen = {};
         var links = [];
@@ -948,9 +985,23 @@
           list.appendChild(more);
         }
         warn.hidden = false;
-        warn.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        warn.scrollIntoView({ block: "nearest" });
         warn.querySelector("[data-redlink-fix]").focus();
-      }).catch(function () { save(by); });
+      }).catch(function () { if (checkId === latestCheck && area.value === snapshotText) save(by); });
+    });
+  }
+  // Run after validation and the asynchronous missing-link check.
+  if (form) {
+    form.addEventListener("submit", function (ev) {
+      if (ev.defaultPrevented) return;
+      var sub = ev.submitter;
+      // the preview keeps the draft; saving hands the text to the server
+      if (sub && sub.hasAttribute("formaction")) { saveDraft(); autosave(); return; }
+      // saving: no autosave may land after it and bring the draft back
+      if (serverTimer) clearTimeout(serverTimer);
+      clearTimeout(saveTimer);
+      draftKind = null;
+      try { store.removeItem(draftKey); } catch (e) {}
     });
   }
 })();

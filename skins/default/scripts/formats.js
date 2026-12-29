@@ -145,12 +145,14 @@ function mount(dialog) {
       const command = commands.get("color_mark");
       if (command) command.dataset.wrap = "==" + color.hex + "|";
     }
-    let previous;
+    let previous, previousScroll;
     apply.setAttribute("aria-haspopup", "dialog");
     apply.onclick = () => {
       previous = picker.value;
       preview.textContent = selection || apply.querySelector("mark").textContent;
       editor.classList.remove("long-preview");
+      previousScroll = results.scrollTop;
+      dialog.close();
       editor.showModal();
       editor.classList.toggle("long-preview", preview.scrollHeight > preview.clientHeight || preview.clientHeight > 3 * parseFloat(getComputedStyle(preview).fontSize));
       preview.scrollTop = 0;
@@ -160,6 +162,9 @@ function mount(dialog) {
       field.value = previous.toUpperCase();
       update();
       editor.close();
+      dialog.showModal();
+      results.scrollTop = previousScroll;
+      apply.focus({ preventScroll: true });
     };
     editor.oncancel = (event) => {
       event.preventDefault();
