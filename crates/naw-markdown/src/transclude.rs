@@ -185,6 +185,8 @@ fn data_call(inner: &str) -> Option<(&str, &str)> {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Expansion {
+    /// Unresolved page checks to batch before the next round.
+    pub checks: BTreeSet<String>,
     pub uses_clock: bool,
     pub text: String,
     /// Templates found and used, by slug.
@@ -258,7 +260,21 @@ pub fn expand_full(
     aliases: &HashMap<String, String>,
     notes: &Notes,
 ) -> Expansion {
+    expand_checked(source, templates, labels, aliases, notes, &HashMap::new())
+}
+
+/// Checks belong to one wiki, language and rendering request.
+pub fn expand_checked(
+    source: &str,
+    templates: &HashMap<String, String>,
+    labels: &Labels,
+    aliases: &HashMap<String, String>,
+    notes: &Notes,
+    known: &HashMap<String, bool>,
+) -> Expansion {
     let mut run = Run {
+        known,
+        checks: BTreeSet::new(),
         now: None,
         templates,
         labels,
@@ -274,6 +290,7 @@ pub fn expand_full(
     let text = run.text(source, 0);
     Expansion {
         uses_clock: run.now.is_some(),
+        checks: run.checks,
         text,
         used: run.used,
         missing: run.missing,
@@ -354,6 +371,8 @@ pub fn has_code(source: &str) -> bool {
 }
 
 struct Run<'a> {
+    known: &'a HashMap<String, bool>,
+    checks: BTreeSet<String>,
     now: Option<chrono::DateTime<chrono::Utc>>,
     templates: &'a HashMap<String, String>,
     labels: &'a Labels,
@@ -506,6 +525,12 @@ impl Run<'_> {
                 _ => {}
             }
         }
+        if head
+            .split_once(':')
+            .is_some_and(|(name, _)| name.eq_ignore_ascii_case("formatnum"))
+        {
+            return self.function(head, &parts[1..], depth);
+        }
         if let Some(function) = head.strip_prefix('#') {
             return self.function(function, &parts[1..], depth);
         }
@@ -600,7 +625,28 @@ impl Run<'_> {
     // Keep fields separate: pipes are data and unselected branches must stay lazy.
     fn yaml_function(&mut self, name: &str, fields: &[(String, String)], depth: usize) -> String {
         let name = name.to_ascii_lowercase();
+        if name == "switch" {
+            let Some((_, selector)) = fields.iter().find(|(k, _)| k == "value") else {
+                return self.notes.invalid_fields.clone();
+            };
+            let value = self.text(selector, depth + 1);
+            let field = fields
+                .iter()
+                .find(|(k, _)| k.strip_prefix("case_") == Some(value.trim()))
+                .or_else(|| fields.iter().find(|(k, _)| k == "default"));
+            if fields
+                .iter()
+                .any(|(k, _)| k != "value" && k != "default" && !k.starts_with("case_"))
+            {
+                return self.notes.invalid_fields.clone();
+            }
+            return field
+                .map(|(_, v)| self.text(v, depth + 1).trim().to_string())
+                .unwrap_or_default();
+        }
         let (keys, required): (&[&str], usize) = match name.as_str() {
+            "ifexist" => (&["page", "then", "else"], 1),
+            "formatnum" => (&["number", "mode"], 1),
             "time" => (&["format", "date", "lang"], 1),
             "expr" => (&["expr"], 1),
             "ifexpr" => (&["expr", "then", "else"], 1),
@@ -633,6 +679,36 @@ impl Run<'_> {
                 .unwrap_or_default()
         };
         match name.trim().to_ascii_lowercase().as_str() {
+            "ifexist" => {
+                let target = self.text(first, depth + 1);
+                let path = target.trim().trim_start_matches('/');
+                if path.is_empty()
+                    || path.len() > 512
+                    || path.contains(['|', '#', '{', '}', '\n', '\0'])
+                {
+                    return arg(self, 1);
+                }
+                if let Some(&exists) = self.known.get(path) {
+                    return arg(self, usize::from(!exists));
+                }
+                if self.known.len() + self.checks.len() >= self.notes.budget.templates
+                    && !self.checks.contains(path)
+                {
+                    return self.notes.limit.clone();
+                }
+                self.checks.insert(path.to_string());
+                // Defer both branches until the next batched lookup.
+                self.notes.limit.clone()
+            }
+            "formatnum" => {
+                let number = self.text(first, depth + 1);
+                let mode = arg(self, 0);
+                if rest.len() > 1 {
+                    return self.notes.invalid_fields.clone();
+                }
+                crate::numbers::format(number.trim(), &mode, &self.notes.language)
+                    .unwrap_or_else(|| self.notes.invalid_expression.clone())
+            }
             "time" => {
                 let format = self.text(first, depth + 1);
                 let date = arg(self, 0);
@@ -996,6 +1072,26 @@ mod tests {
             "body"
         );
         assert_eq!(template_view("<labels>\na = b\n</labels>docs"), "docs");
+    }
+
+    #[test]
+    fn named_switch_and_number_fields_are_lazy() {
+        let call = "{{#switch\n```yaml\nvalue: live\ncase_live: 'A | B'\ndefault: '{{CURRENTYEAR}}'\n```\n}}";
+        let result = run(call, &[]);
+        assert_eq!(result.text, "A | B");
+        assert!(!result.uses_clock);
+        assert_eq!(run("{{formatnum:1234567.80}}", &[]).text, "1,234,567.80");
+        assert_eq!(
+            run(
+                "{{#formatnum\n```yaml\nnumber: 1,234\nmode: R\n```\n}}",
+                &[]
+            )
+            .text,
+            "1234"
+        );
+        let wait = run("{{#ifexist:x|{{A}}|{{B}}}}{{#ifexist:x|a|b}}", &[]);
+        assert_eq!(wait.checks.len(), 1);
+        assert!(wait.missing.is_empty());
     }
 
     #[test]

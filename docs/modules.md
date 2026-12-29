@@ -117,3 +117,41 @@ items:
 The module receives strings, with lists joined by commas. The block is
 limited to 50 lines and 16 KiB. The same field name rules apply as for
 `key = value`. The YAML fence protects template syntax inside from expansion.
+
+## Cards, event schedules and anniversaries
+
+These functions require no module page. A published module of the same name
+takes precedence. The fields below are plain text, with HTML escaped.
+Unknown fields and invalid dates produce a visible module error.
+
+````text
+:::Module:card:show
+```yaml
+label: Community
+title: Reading group
+body: Join us in the library.
+```
+:::
+
+:::Module:calendar:events
+```yaml
+title: April schedule
+month: 2028-04
+events: |
+  2028-04-16 | Discussion
+  2028-04-02 | Opening
+```
+:::
+
+:::Module:age:years
+date = 2000-02-29
+as_of = 2023-02-28
+:::
+````
+
+Cards require title and body. Label is optional. Each event line contains
+an ISO date and a title separated by a pipe. Dates sort chronologically,
+with input order preserved on ties. Omit month to include all dates.
+Age counts full years, using today's UTC date when as_of is omitted.
+A February 29 anniversary falls on March 1 in non-leap years.
+An end date before the start is an error.

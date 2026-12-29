@@ -3,6 +3,7 @@
 # Keys here are asked for as module.<key>. The file name is the prefix.
 # Shown where a page calls a module (:::Module:Name:function).
 
+invalid_arguments = "Check the built-in module fields and values. Use YYYY-MM-DD for dates."
 invalid_yaml = "Invalid YAML module arguments"
 error = "Module {module}, function {function}: {reason}"
 missing = "there is no module named {module}"

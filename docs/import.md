@@ -91,10 +91,17 @@ template engine. Review formulas before publishing. The import report counts
 preserved calls, including those with operators that are unsupported at render
 time. See [template expressions](templates.md#arithmetic) for the supported subset.
 
+### Existence checks and numeric text
+
+The importer maps ordinary static article titles in `#ifexist` to page slugs.
+Check dynamic arguments and localized namespace prefixes manually. The target
+must exist in the current language. `formatnum` is preserved and rendered
+using the content language. See [templates](templates.md#formatting-numbers).
+
 ## What does not
 
 Lua modules (`{{#invoke:}}`), unsupported functions such as
-`#ifexist`, `{{PAGENAME}}` inside templates, and extension tags
+`#iferror`, `{{PAGENAME}}` inside templates, and extension tags
 such as `<dpl>` or `<choose>` are left out and counted in the report. Pages
 in other namespaces (user pages, talk pages, files) are not imported. Files
 themselves come over separately: the report lists how many the pages use.

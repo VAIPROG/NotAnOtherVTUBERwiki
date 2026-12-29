@@ -21,6 +21,8 @@
 //! capped, as are the size of the code and of what it returns, and a result
 //! is kept for a minute. Only admins edit modules (see `pages::namespace_floor`).
 
+mod builtin;
+
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -403,6 +405,9 @@ async fn run_call(
     }
     let Some((revision, code)) = load(state, ctx.wiki.id, &call.module).await? else {
         // Existing wiki modules always take precedence over the built-in.
+        if let Some(output) = builtin::render(call, wiki["today"].as_str().unwrap_or_default()) {
+            return Ok(output.map_err(|()| ctx.t("module.invalid_arguments")));
+        }
         if call.module == "stats" {
             let count = |key: &str| wiki["stats"][key].as_i64();
             if call.function == "line" {

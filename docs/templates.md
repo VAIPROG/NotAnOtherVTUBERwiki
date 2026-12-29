@@ -114,6 +114,57 @@ else: "{{#expr:1/0}}"
 Quote values that start with braces. Only the chosen branch is expanded.
 Invalid, repeated or unknown keys produce an error in the page.
 
+## Checking a page and choosing a value
+
+`{{#ifexist:guide|Read the guide|Coming soon}}` checks an article address.
+Use `template:card`, `page-template:starter` or `module:stats` for other
+page namespaces. The check only sees published, undeleted pages in the
+current wiki and content language. It does not follow redirects, inspect
+file storage or look up user profiles. Use the path without a fragment.
+Checks are batched per expansion round and limited by the installation's
+template count and depth. A new render rechecks both hits and misses.
+
+````text
+{{#ifexist
+```yaml
+page: guide
+then: "Read the guide"
+else: "Coming soon"
+```
+}}
+
+{{#switch
+```yaml
+value: live
+case_live: "On air | live"
+case_offline: Offline
+default: Unknown
+```
+}}
+````
+
+A switch compares the expanded value with each literal suffix after
+`case_`. For cases containing spaces or punctuation use the positional
+syntax. Only the selected branch expands.
+
+## Formatting numbers
+
+`{{formatnum:12345.60}}` prints `12,345.60` in English. Russian uses a
+nonbreaking space and a decimal comma. Other languages use English separators.
+Use `|NOSEP` to skip grouping or `|R` to convert a localized value back to
+a decimal string. Reverse mode checks group lengths. A sign, digits and a
+fraction are supported, up to 256 input bytes. No floating-point conversion
+occurs. The equivalent named call is
+
+````text
+{{#formatnum
+```yaml
+number: "12345.60"
+mode: NOSEP
+```
+}}
+````
+
 ## Arithmetic
 
 Use `{{#expr: (3 + 5) / 2}}` to print 4. For a conditional average, use

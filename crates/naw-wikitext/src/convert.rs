@@ -463,6 +463,21 @@ impl Cx<'_> {
         if let Some(function) = head.strip_prefix('#') {
             let function = function.trim().to_ascii_lowercase();
             return match function.as_str() {
+                "ifexist" if colon => {
+                    self.report.ok("parser function");
+                    let mut parts = split_top(after_colon, "|");
+                    if let Some(name) = parts.first_mut()
+                        && !name.contains("{{")
+                    {
+                        let target = name.trim();
+                        if !target.contains(':')
+                            && let Some(slug) = page_slug(target)
+                        {
+                            *name = slug;
+                        }
+                    }
+                    format!("{{{{#ifexist:{}}}}}", self.templates(&parts.join("|")))
+                }
                 "if" | "ifeq" | "switch" | "expr" | "ifexpr" | "time" => {
                     self.report.ok("parser function");
                     format!("{{{{{}}}}}", self.templates(inner))
@@ -485,6 +500,10 @@ impl Cx<'_> {
         if !colon && head == upper && naw_markdown::is_calendar_word(head) {
             self.report.ok("magic word");
             return format!("{{{{{upper}}}}}");
+        }
+        if colon && upper == "FORMATNUM" {
+            self.report.ok("parser function");
+            return format!("{{{{formatnum:{}}}}}", self.templates(after_colon));
         }
         match upper.as_str() {
             "PAGENAME" | "FULLPAGENAME" | "BASEPAGENAME" | "SUBPAGENAME" | "ROOTPAGENAME"

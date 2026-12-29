@@ -124,6 +124,11 @@ fn magic_words_and_parser_functions() {
         "[Self-Introduction](https://www.youtube.com/watch?v=HSvxxKDv3Oc)\n"
     );
     assert_eq!(md("{{#if: x | yes | no }}"), "{{#if: x | yes | no }}\n");
+    assert_eq!(
+        md("{{#ifexist:Some Page|Y|N}}"),
+        "{{#ifexist:some-page|Y|N}}\n"
+    );
+    assert_eq!(md("{{formatnum:1234.50}}"), "{{formatnum:1234.50}}\n");
     let r = report("{{#invoke:Foo|bar}}{{NUMBEROFPAGES}}");
     assert!(r.unsupported.contains_key("Lua module call"));
     assert!(r.unsupported.contains_key("{{NUMBEROFPAGES}}"));

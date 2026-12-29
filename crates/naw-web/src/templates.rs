@@ -133,13 +133,17 @@ async fn run_rounds(
     let mut loaded = given;
     let mut labels = transclude::Labels::new();
     let mut aliases: HashMap<String, String> = HashMap::new();
+    let mut known = HashMap::new();
     let mut names_tried: HashSet<String> = HashSet::new();
     if !tried.is_empty() {
         let wanted: Vec<String> = tried.iter().cloned().collect();
         labels.extend(load(db, wiki, &wanted).await?.labels);
     }
     for _ in 0..notes.budget.depth {
-        let run = transclude::expand_full(source, &loaded, &labels, &aliases, notes);
+        let run = transclude::expand_checked(source, &loaded, &labels, &aliases, notes, &known);
+        if !run.checks.is_empty() {
+            known.extend(page_checks(db, wiki, &run.checks).await?);
+        }
         // names in another script (`{{Карточка VTuber}}`) are looked up by title
         let names: Vec<String> = run
             .unresolved
@@ -166,7 +170,7 @@ async fn run_rounds(
             .into_iter()
             .collect();
         aliases.extend(found_names);
-        if wanted.is_empty() && names.is_empty() {
+        if wanted.is_empty() && names.is_empty() && run.checks.is_empty() {
             return Ok(run);
         }
         tried.extend(wanted.iter().cloned());
@@ -176,9 +180,55 @@ async fn run_rounds(
             labels.extend(found.labels);
         }
     }
-    Ok(transclude::expand_full(
-        source, &loaded, &labels, &aliases, notes,
+    Ok(transclude::expand_checked(
+        source, &loaded, &labels, &aliases, notes, &known,
     ))
+}
+
+/// Resolve one round of checks, including misses, with a single indexed lookup.
+async fn page_checks(
+    db: &sqlx::PgPool,
+    wiki: &Wiki<'_>,
+    targets: &std::collections::BTreeSet<String>,
+) -> Result<HashMap<String, bool>, AppError> {
+    let mut namespaces = Vec::new();
+    let mut slugs = Vec::new();
+    for target in targets {
+        let lower = target.to_lowercase();
+        let (namespace, slug) = crate::pages::split_path(&lower);
+        let valid = matches!(namespace, "main" | "template" | "page_template" | "module")
+            && !slug.contains(':');
+        namespaces.push(namespace);
+        slugs.push(if valid {
+            naw_markdown::slugify(slug)
+        } else {
+            String::new()
+        });
+    }
+    let hits = sqlx::query_as::<_, (String, String)>(
+        "SELECT p.namespace::text,p.slug FROM unnest($1::text[],$2::text[]) AS t(ns,slug)
+         JOIN pages p ON p.wiki_id=$3 AND p.namespace=t.ns::page_namespace
+           AND p.slug=t.slug AND COALESCE(p.locale,'')=$4
+         WHERE t.slug<>'' AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL",
+    )
+    .bind(&namespaces)
+    .bind(&slugs)
+    .bind(wiki.id)
+    .bind(wiki.locale)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect::<HashSet<_>>();
+    Ok(targets
+        .iter()
+        .cloned()
+        .zip(
+            namespaces
+                .into_iter()
+                .zip(slugs)
+                .map(|(ns, slug)| hits.contains(&(ns.to_string(), slug))),
+        )
+        .collect())
 }
 
 /// Templates of this wiki whose title in some language is one of `names`
@@ -653,6 +703,35 @@ mod db_tests {
             .await
             .expect("wiki");
         id
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn existence_is_scoped_and_rechecked_after_publication(db: PgPool) {
+        let a = wiki(&db, "atlas", "en").await;
+        let b = wiki(&db, "second", "en").await;
+        template(&db, a, "entry", "en", "Hello", 1).await;
+        template(&db, b, "other", "en", "Other", 1).await;
+        template(&db, a, "draft", "en", "Pending", 1).await;
+        sqlx::query("UPDATE pages SET current_revision_id=NULL WHERE slug='draft'")
+            .execute(&db)
+            .await
+            .expect("pending");
+        let body = "{{#ifexist:template:entry|{{entry}}|no}} {{#ifexist:template:other|bad|ok}} {{#ifexist:template:draft|bad|ok}}";
+        assert_eq!(render(&db, a, "en", "en", body).await, "Hello ok ok");
+        assert_eq!(render(&db, a, "ru", "en", body).await, "no ok ok");
+        sqlx::query("UPDATE pages SET deleted_at=now() WHERE slug='entry'")
+            .execute(&db)
+            .await
+            .expect("delete");
+        assert_eq!(render(&db, a, "en", "en", body).await, "no ok ok");
+        sqlx::query("UPDATE pages SET deleted_at=NULL,namespace='main' WHERE slug='entry'")
+            .execute(&db)
+            .await
+            .expect("restore");
+        assert_eq!(
+            render(&db, a, "en", "en", "{{#ifexist:Entry|yes|no}}").await,
+            "yes"
+        );
     }
 
     /// A live template version; `age` seconds old, so the first written is known.
