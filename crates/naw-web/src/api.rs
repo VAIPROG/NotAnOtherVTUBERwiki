@@ -337,7 +337,7 @@ pub async fn batch(
     let rows = summaries(&state.db, ctx.wiki.id, &locale, &paths).await?;
     let items: Vec<_> = paths.into_iter().map(|path| {
         match rows.iter().find(|r| r.0 == path) {
-            Some((_,title,revision,updated_at)) => json!({"path":path,"title":title,"revision":revision,"updated_at":crate::dates::rfc3339(updated_at),"url":page_url(&ctx,&locale,path)}),
+            Some((_,title,revision,updated_at)) => json!({"path":path,"title":title,"revision":revision,"updated_at":crate::dates::rfc3339(*updated_at),"url":page_url(&ctx,&locale,path)}),
             None => json!({"path":path,"missing":true}),
         }
     }).collect();
@@ -1141,6 +1141,31 @@ pub async fn openapi(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revision_cursors_round_trip_fractional_seconds_and_offsets() {
+        let uri = "/?before=2024-02-29T01:30:00.123456%2B01:30"
+            .parse()
+            .unwrap();
+        let at = Query::<HistoryQuery>::try_from_uri(&uri)
+            .unwrap()
+            .before
+            .unwrap();
+        let text = crate::dates::rfc3339(at.to_offset(time::UtcOffset::UTC));
+        assert_eq!(text, "2024-02-29T00:00:00.123456Z");
+        let next = format!("/?before={text}").parse().unwrap();
+        assert_eq!(
+            Query::<RecentQuery>::try_from_uri(&next).unwrap().before,
+            Some(at)
+        );
+        assert!(
+            Query::<RecentQuery>::try_from_uri(&"/".parse().unwrap())
+                .unwrap()
+                .before
+                .is_none()
+        );
+        assert!(Query::<HistoryQuery>::try_from_uri(&"/?before=oops".parse().unwrap()).is_err());
+    }
 
     #[test]
     fn locales_are_checked_before_they_reach_a_query() {

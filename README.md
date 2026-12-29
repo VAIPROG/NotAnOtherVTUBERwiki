@@ -203,7 +203,7 @@ lose publishing new components and rendering new diagrams.
 | Worker            | Bun 1.4.0 (Rust based), optional        |
 | Bundler           | rolldown 1.2.6                          |
 | Search            | Postgres FTS first, Meilisearch opt-in  |
-| Storage           | local disk first, S3 via object_store   |
+| Storage           | local disk, atomic file replacement   |
 
 Full reasoning, including why Bun is not on the request path, is in
 [docs/STACK.md](docs/STACK.md).

@@ -239,7 +239,7 @@ Bun 1.3, и `Bun.serve` с пиком 36 МБ под нагрузкой.
 | Трейт | По умолчанию | Альтернативы |
 |-------|--------------|--------------|
 | `SearchBackend` | Полнотекстовый поиск PostgreSQL | Meilisearch 1.53.1, Tantivy 0.26.1 |
-| `StorageBackend` | Локальный диск | Любое S3-совместимое хранилище через object_store 0.14.1 |
+| `StorageBackend` | Локальный диск | S3 через отдельную реализацию |
 | `DiagramBackend` | Mermaid в `Bun.WebView` | graphviz, PlantUML |
 
 Вика на одной ноде запускает PostgreSQL и больше ничего. Большая добавляет Meilisearch и
@@ -318,7 +318,7 @@ S3. Код приложения не меняется.
 | Vue | 3.5.42 | Vite | 8.2.2 |
 | TipTap | 3.30.5 | Bun | 1.4.0 |
 | rolldown | 1.2.6 | rolldown-vite | 7.3.1 |
-| object_store | 0.14.1 | tower-governor | 0.8.0 |
+| cap-tempfile | 4.0.3 | tower-governor | 0.8.0 |
 | Meilisearch | 1.53.1 | Tantivy | 0.26.1 |
 | boa_engine | 0.22.0 | utoipa | 5.5.0 |
 

@@ -228,6 +228,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn utc_conversion_keeps_iso_week_and_clock_boundaries() {
+        let date = parse("2021-01-01T01:00:00+01:00").unwrap();
+        assert_eq!(
+            format(date, "o-W N w h:i A g a O P", "en").as_deref(),
+            Some("2020-53 5 5 12:00 AM 12 am +0000 +00:00")
+        );
+        assert_eq!(
+            format(date, "D M l F", "en").as_deref(),
+            Some("Fri Jan Friday January")
+        );
+        assert_eq!(
+            format(date, "j xg Y", "ru").as_deref(),
+            Some("1 января 2021")
+        );
+        assert!(resolve("9999-12-31 +1 day", &mut None).is_none());
+    }
+
+    #[test]
     fn relative_dates_use_one_utc_clock_and_checked_math() {
         let mut clock = parse("2024-02-28 23:30");
         for (input, expected) in [

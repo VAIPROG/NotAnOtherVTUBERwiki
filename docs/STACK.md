@@ -235,7 +235,7 @@ Three capabilities sit behind Rust traits, so an install only pays for what it u
 | Trait | Default | Alternatives |
 |-------|---------|--------------|
 | `SearchBackend` | PostgreSQL full text search | Meilisearch 1.53.1, Tantivy 0.26.1 |
-| `StorageBackend` | Local disk | Any S3 compatible store via object_store 0.14.1 |
+| `StorageBackend` | Local disk | S3 via a separate backend |
 | `DiagramBackend` | Mermaid in `Bun.WebView` | graphviz, PlantUML |
 
 A single node wiki runs PostgreSQL and nothing else. A large one adds Meilisearch and S3.
@@ -314,7 +314,7 @@ Every tier has its own resource envelope, its own replica count and its own fail
 | Vue | 3.5.42 | Vite | 8.2.2 |
 | TipTap | 3.30.5 | Bun | 1.4.0 |
 | rolldown | 1.2.6 | rolldown-vite | 7.3.1 |
-| object_store | 0.14.1 | tower-governor | 0.8.0 |
+| cap-tempfile | 4.0.3 | tower-governor | 0.8.0 |
 | Meilisearch | 1.53.1 | Tantivy | 0.26.1 |
 | boa_engine | 0.22.0 | utoipa | 5.5.0 |
 
