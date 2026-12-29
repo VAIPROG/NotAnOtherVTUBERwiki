@@ -73,6 +73,7 @@ struct Call {
     end: usize,
     module: String,
     function: String,
+    invalid_yaml: bool,
     args: Vec<(String, String)>,
 }
 
@@ -108,12 +109,15 @@ fn opener(line: &str) -> Option<(String, String)> {
 fn arg_line(line: &str) -> Option<(String, String)> {
     let (key, value) = line.split_once('=')?;
     let key = key.trim();
-    let ok = !key.is_empty()
+    valid_arg_key(key).then(|| (key.to_string(), value.trim().to_string()))
+}
+
+fn valid_arg_key(key: &str) -> bool {
+    !key.is_empty()
         && key.len() <= 40
         && key
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-    ok.then(|| (key.to_string(), value.trim().to_string()))
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The modules the text calls, each once, sorted.
@@ -153,6 +157,35 @@ fn calls(text: &str) -> Vec<Call> {
         }
         if let Some((module, function)) = opener(lines[i]) {
             // Arguments: `key = value` lines (or blank ones) up to a closing `:::`.
+            if lines
+                .get(i + 1)
+                .is_some_and(|line| matches!(line.trim(), "```yaml" | "```yml"))
+            {
+                let close = (i + 2..lines.len().min(i + 53)).find(|&j| lines[j].trim() == "```");
+                let mut parsed = None;
+                let mut end = i + 1;
+                if let Some(j) = close
+                    && lines.get(j + 1).is_some_and(|s| s.trim() == ":::")
+                {
+                    end = j + 2;
+                    let block = lines[i + 2..j].join("\n");
+                    if block.len() <= 16 * 1024 {
+                        parsed = naw_markdown::yaml::parse(&block)
+                            .ok()
+                            .filter(|pairs| pairs.iter().all(|(k, _)| valid_arg_key(k)));
+                    }
+                }
+                found.push(Call {
+                    start: i,
+                    end,
+                    module,
+                    function,
+                    invalid_yaml: parsed.is_none(),
+                    args: parsed.unwrap_or_default(),
+                });
+                i = end;
+                continue;
+            }
             let mut args = Vec::new();
             let mut j = i + 1;
             let mut closed = None;
@@ -184,6 +217,7 @@ fn calls(text: &str) -> Vec<Call> {
                 end,
                 module,
                 function,
+                invalid_yaml: false,
                 args,
             });
             i = end;
@@ -334,6 +368,7 @@ fn skin_call<'a>(text: &'a str, open: &str, close: &str) -> Option<(Call, &'a st
             end: 0,
             module,
             function,
+            invalid_yaml: false,
             args: Vec::new(),
         },
         fallback,
@@ -363,7 +398,29 @@ async fn run_call(
     wiki: &Value,
     page: &Value,
 ) -> Result<Result<String, String>, AppError> {
+    if call.invalid_yaml {
+        return Ok(Err(ctx.t("module.invalid_yaml")));
+    }
     let Some((revision, code)) = load(state, ctx.wiki.id, &call.module).await? else {
+        // Existing wiki modules always take precedence over the built-in.
+        if call.module == "stats" {
+            let count = |key: &str| wiki["stats"][key].as_i64();
+            if call.function == "line" {
+                let line = ["articles", "edits", "files"]
+                    .map(|field| {
+                        ctx.tn_with(
+                            &format!("landing.{field}"),
+                            count(field).unwrap_or_default(),
+                            &[],
+                        )
+                    })
+                    .join(" · ");
+                return Ok(Ok(line));
+            }
+            if let Some(n) = count(&call.function) {
+                return Ok(Ok(n.to_string()));
+            }
+        }
         return Ok(Err(
             ctx.t_with("module.missing", &[("module", &call.module)])
         ));
@@ -634,6 +691,18 @@ mod tests {
             calls(":::Module:Stats:summary\nA sentence = not an argument, it has spaces.\n:::\n");
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].start, found[0].end), (0, 1));
+    }
+
+    #[test]
+    fn modules_accept_yaml_and_reject_duplicate_keys() {
+        let found =
+            calls(":::Module:card:show\n```yaml\nname: Atlas\ncaption: 'a | b'\n```\n:::\nafter");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].end, 6);
+        assert!(!found[0].invalid_yaml);
+        assert_eq!(found[0].args[1].1, "a | b");
+        let broken = calls(":::Module:card:show\n```yaml\nx: one\nx: two\n```\n:::");
+        assert!(broken[0].invalid_yaml);
     }
 
     #[test]

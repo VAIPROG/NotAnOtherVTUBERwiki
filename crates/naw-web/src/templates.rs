@@ -16,6 +16,7 @@ use naw_markdown::transclude;
 use crate::resolve::Ctx;
 
 pub(crate) struct Expanded {
+    pub uses_clock: bool,
     pub text: String,
     /// Slugs of the templates the text used.
     pub used: Vec<String>,
@@ -44,6 +45,8 @@ pub(crate) fn notes(ctx: &Ctx) -> transclude::Notes {
         missing: ctx.t_with("template.missing", &[("name", "{name}")]),
         looped: ctx.t_with("template.looped", &[("name", "{name}")]),
         limit: ctx.t("template.limit"),
+        invalid_time: ctx.t("template.invalid_time"),
+        invalid_fields: ctx.t("template.invalid_fields"),
         invalid_expression: ctx.t("template.invalid_expression"),
         language: ctx.content_locale.clone(),
         bad_data: ctx.t_with(
@@ -104,10 +107,17 @@ pub(crate) async fn expand_with(
         body.to_string()
     };
     if !source.contains("{{") {
-        return finish(db, wiki, source, Vec::new()).await;
+        return finish(db, wiki, source, Vec::new(), false).await;
     }
     let run = run_rounds(db, wiki, notes, &source, given).await?;
-    finish(db, wiki, run.text, run.used.into_iter().collect()).await
+    finish(
+        db,
+        wiki,
+        run.text,
+        run.used.into_iter().collect(),
+        run.uses_clock,
+    )
+    .await
 }
 
 /// Expands `source`, loading in rounds what the templates of the last round
@@ -312,10 +322,12 @@ async fn finish(
     wiki: &Wiki<'_>,
     text: String,
     used: Vec<String>,
+    uses_clock: bool,
 ) -> Result<Expanded, AppError> {
     let text = crate::files::resolve(db, wiki.id, text).await?;
     let modules = crate::modules::used_in(&text);
     Ok(Expanded {
+        uses_clock,
         text,
         used,
         modules,

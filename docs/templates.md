@@ -54,6 +54,66 @@ Functions: `{{#if: test | then | else}}`, `{{#ifeq: a | b | then | else}}`,
 `{{#switch: value | case = result | #default = other}}`, `{{#label: key | Default}}`
 and `{{PAGELANGUAGE}}`.
 
+## Dates and clocks
+
+`{{#time:Y-m-d|2024-02-28 +1 day}}` prints `2024-02-29`.
+`{{#time:j xg Y|2024-02-29|ru}}` prints `29 февраля 2024`.
+Omit the date for the current UTC time. The optional third argument selects
+English or Russian. The default is the content language. Use an explicit
+language on sites with other content languages.
+
+Dates accept ISO dates, UTC dates with a space and HH:MM or HH:MM:SS,
+RFC 3339 timestamps, compact YYYYMMDDHHMMSS and Unix seconds prefixed with
+`@`. Relative forms include `today`, `tomorrow`, `yesterday`, `now` and a
+signed integer followed by seconds, minutes, hours, days or weeks. You can
+also append one such offset to an ISO date. Time zone offsets in timestamps
+are converted to UTC. The fourth argument must be empty or zero.
+
+Use Y/y for years, m/n for months, d/j for days, F/M for month names,
+xg for a month in the genitive, l/D for weekdays, W/o for ISO week and year,
+H:i:s for a clock, U for Unix seconds and c for ISO timestamps.
+Double-quote literal text or escape a single letter with a backslash.
+Formats are limited to 128 bytes. This is a subset of MediaWiki formatting.
+
+`{{CURRENTYEAR}}`, `{{CURRENTMONTH}}`, `{{CURRENTDAY}}`, `{{CURRENTDAYNAME}}`,
+`{{CURRENTTIME}}` and `{{CURRENTTIMESTAMP}}` share a clock within one
+expansion. LOCAL variants also use UTC. Live clocks skip the permanent
+HTML body cache. A browser must reload the page to see the next tick.
+
+## Named function arguments
+
+Use the same flat YAML block as a template. The opening line contains
+the function name. The closing braces go after the fence.
+
+````text
+{{#time
+```yaml
+format: j xg Y
+date: 2024-02-29
+lang: ru
+```
+}}
+
+{{#ifexpr
+```yaml
+expr: 4 > 1
+then: "Selected | still one field"
+else: "{{#expr:1/0}}"
+```
+}}
+````
+
+| Function | Required keys | Optional keys |
+|---|---|---|
+| #time | format | date, lang |
+| #expr | expr | |
+| #ifexpr | expr | then, else |
+| #if | test | then, else |
+| #ifeq | left, right | then, else |
+
+Quote values that start with braces. Only the chosen branch is expanded.
+Invalid, repeated or unknown keys produce an error in the page.
+
 ## Arithmetic
 
 Use `{{#expr: (3 + 5) / 2}}` to print 4. For a conditional average, use

@@ -515,9 +515,11 @@ pub(crate) async fn cached_body_full(
     let wiki_id = ctx.wiki.id;
     let expanded = crate::templates::expand(state, ctx, path, body_md).await?;
     let categories = naw_markdown::categories::of_in(&expanded.text, Shape::of(&ctx.limits));
+    // Live clocks would otherwise create one permanent row per tick.
+    let cacheable = !expanded.uses_clock;
     let body_md = expanded.text.as_str();
     let key = naw_markdown::content_hash(body_md);
-    if let Some(row) = sqlx::query!(
+    if cacheable && let Some(row) = sqlx::query!(
         "SELECT html FROM render_cache WHERE wiki_id = $1 AND content_hash = $2 AND renderer_version = $3",
         wiki_id,
         key,
@@ -539,16 +541,18 @@ pub(crate) async fn cached_body_full(
     let rendered = render_prepared(&state.db, wiki_id, Shape::of(&ctx.limits), expanded)
         .await?
         .rendered;
-    sqlx::query!(
-        "INSERT INTO render_cache (wiki_id, content_hash, renderer_version, html)
+    if cacheable {
+        sqlx::query!(
+            "INSERT INTO render_cache (wiki_id, content_hash, renderer_version, html)
          VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-        wiki_id,
-        rendered.content_hash,
-        naw_markdown::RENDERER_VERSION,
-        rendered.html
-    )
-    .execute(&state.db)
-    .await?;
+            wiki_id,
+            rendered.content_hash,
+            naw_markdown::RENDERER_VERSION,
+            rendered.html
+        )
+        .execute(&state.db)
+        .await?;
+    }
     let html = crate::emotes::expand(state, wiki_id, rendered.html).await?;
     let html = crate::diagrams::expand(state, ctx, html, true).await?;
     let html = crate::thumbs::expand(state, html).await?;

@@ -2,6 +2,8 @@
 #
 # Keys here are asked for as template.<key>. The file name is the prefix.
 
+invalid_time = "**Некорректная дата, язык или формат UTC**"
+invalid_fields = "**Проверьте названия и состав полей функции**"
 invalid_expression = "**Ошибка в арифметическом выражении**"
 heading = "Шаблон: {name}"
 missing = "[Шаблон «{name}» не найден, создать?](/new?slug=template:{name})"

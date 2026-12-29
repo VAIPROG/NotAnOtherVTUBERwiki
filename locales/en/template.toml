@@ -2,6 +2,8 @@
 #
 # Keys here are asked for as template.<key>. The file name is the prefix.
 
+invalid_time = "**Invalid UTC date, language or format**"
+invalid_fields = "**Check the names and required fields of the function**"
 invalid_expression = "**Invalid arithmetic expression**"
 heading = "Template: {name}"
 missing = "[Template \"{name}\" does not exist yet. Create it?](/new?slug=template:{name})"

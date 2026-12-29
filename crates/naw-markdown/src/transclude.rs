@@ -61,6 +61,8 @@ pub struct Notes {
     pub looped: String,
     pub limit: String,
     pub invalid_expression: String,
+    pub invalid_time: String,
+    pub invalid_fields: String,
     pub language: String,
     /// YAML fields that could not be read: `{line}` and `{reason}`.
     pub bad_data: String,
@@ -81,6 +83,8 @@ impl Default for Notes {
             missing: "[Template:{name}](/template:{name})".into(),
             looped: "**Template loop: {name}**".into(),
             limit: "**Template limit reached**".into(),
+            invalid_time: "**Invalid date or format**".into(),
+            invalid_fields: "**Invalid function fields**".into(),
             invalid_expression: "**Invalid expression**".into(),
             language: "en".into(),
             bad_data: "**YAML, line {line}: {reason}**".into(),
@@ -166,7 +170,7 @@ fn block_lines(source: &str, tag: &str) -> Vec<(String, String)> {
 fn data_call(inner: &str) -> Option<(&str, &str)> {
     let (name, rest) = inner.split_once('\n')?;
     let name = name.trim();
-    if name.is_empty() || name.contains('|') || name.starts_with('#') {
+    if name.is_empty() || name.contains('|') {
         return None;
     }
     let rest = rest.trim();
@@ -181,6 +185,7 @@ fn data_call(inner: &str) -> Option<(&str, &str)> {
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Expansion {
+    pub uses_clock: bool,
     pub text: String,
     /// Templates found and used, by slug.
     pub used: BTreeSet<String>,
@@ -254,6 +259,7 @@ pub fn expand_full(
     notes: &Notes,
 ) -> Expansion {
     let mut run = Run {
+        now: None,
         templates,
         labels,
         aliases,
@@ -267,6 +273,7 @@ pub fn expand_full(
     };
     let text = run.text(source, 0);
     Expansion {
+        uses_clock: run.now.is_some(),
         text,
         used: run.used,
         missing: run.missing,
@@ -347,6 +354,7 @@ pub fn has_code(source: &str) -> bool {
 }
 
 struct Run<'a> {
+    now: Option<chrono::DateTime<chrono::Utc>>,
     templates: &'a HashMap<String, String>,
     labels: &'a Labels,
     aliases: &'a HashMap<String, String>,
@@ -458,9 +466,6 @@ impl Run<'_> {
         }
         // `{{Name` + a ```yaml block + `}}`: the fields as YAML.
         if let Some((name, yaml)) = data_call(inner) {
-            let Some(slug) = self.resolve(name) else {
-                return format!("{{{{{inner}}}}}");
-            };
             let fields = match yaml::parse(yaml) {
                 Ok(fields) => fields,
                 Err(err) => {
@@ -477,6 +482,12 @@ impl Run<'_> {
                         );
                 }
             };
+            if let Some(function) = name.strip_prefix('#') {
+                return self.yaml_function(function.trim_end_matches(':'), &fields, depth);
+            }
+            let Some(slug) = self.resolve(name) else {
+                return format!("{{{{{inner}}}}}");
+            };
             let args = fields
                 .into_iter()
                 .map(|(key, value)| (key, self.text(&value, depth + 1).trim().to_string()))
@@ -486,6 +497,9 @@ impl Run<'_> {
         let parts = split_top(inner, '|');
         let head = parts[0].trim();
         if parts.len() == 1 {
+            if let Some(format) = crate::calendar::magic(head) {
+                return self.time(format, "", "");
+            }
             match head {
                 "!" => return "|".into(),
                 "PAGELANGUAGE" => return self.notes.language.clone(),
@@ -572,7 +586,43 @@ impl Run<'_> {
         expanded
     }
 
-    /// `#if` and `#ifeq`; the first argument follows the colon in the head.
+    fn time(&mut self, format: &str, input: &str, language: &str) -> String {
+        let date = crate::calendar::resolve(input, &mut self.now);
+        let lang = if language.is_empty() {
+            &self.notes.language
+        } else {
+            language
+        };
+        date.and_then(|d| crate::calendar::format(d, format, lang))
+            .unwrap_or_else(|| self.notes.invalid_time.clone())
+    }
+
+    // Keep fields separate: pipes are data and unselected branches must stay lazy.
+    fn yaml_function(&mut self, name: &str, fields: &[(String, String)], depth: usize) -> String {
+        let name = name.to_ascii_lowercase();
+        let (keys, required): (&[&str], usize) = match name.as_str() {
+            "time" => (&["format", "date", "lang"], 1),
+            "expr" => (&["expr"], 1),
+            "ifexpr" => (&["expr", "then", "else"], 1),
+            "if" => (&["test", "then", "else"], 1),
+            "ifeq" => (&["left", "right", "then", "else"], 2),
+            _ => return self.notes.invalid_fields.clone(),
+        };
+        if fields.iter().any(|(key, _)| !keys.contains(&key.as_str())) {
+            return self.notes.invalid_fields.clone();
+        }
+        let mut args = Vec::new();
+        for (i, key) in keys.iter().enumerate() {
+            match fields.iter().find(|(k, _)| k == key) {
+                Some((_, value)) => args.push(value.as_str()),
+                None if i < required => return self.notes.invalid_fields.clone(),
+                None => args.push(""),
+            }
+        }
+        self.function(&format!("{name}:{}", args[0]), &args[1..], depth)
+    }
+
+    /// The first argument follows the colon in the head.
     fn function(&mut self, head: &str, rest: &[&str], depth: usize) -> String {
         let Some((name, first)) = head.split_once(':') else {
             return String::new();
@@ -583,6 +633,15 @@ impl Run<'_> {
                 .unwrap_or_default()
         };
         match name.trim().to_ascii_lowercase().as_str() {
+            "time" => {
+                let format = self.text(first, depth + 1);
+                let date = arg(self, 0);
+                let lang = arg(self, 1);
+                if rest.len() > 3 || !matches!(arg(self, 2).as_str(), "" | "0") {
+                    return self.notes.invalid_time.clone();
+                }
+                self.time(format.trim(), &date, &lang)
+            }
             "expr" | "ifexpr" => {
                 let input = self.text(first, depth + 1);
                 let Some(value) = crate::expression::evaluate(&input) else {
@@ -937,6 +996,43 @@ mod tests {
             "body"
         );
         assert_eq!(template_view("<labels>\na = b\n</labels>docs"), "docs");
+    }
+
+    #[test]
+    fn dates_and_yaml_functions() {
+        assert_eq!(
+            run("{{#time:Y-m-d H:i:s|2024-02-29T23:15:00-02:00}}", &[]).text,
+            "2024-03-01 01:15:00"
+        );
+        assert_eq!(
+            run("{{#time:j xg Y|2024-02-29|ru}}", &[]).text,
+            "29 февраля 2024"
+        );
+        assert_eq!(
+            run("{{#time:Y|2023-02-29}}", &[]).text,
+            Notes::default().invalid_time
+        );
+        assert_eq!(run("{{#time:Y-m-d|@0}}", &[]).text, "1970-01-01");
+        let now = run("{{CURRENTYEAR}} {{#time:Y}}", &[]);
+        assert!(now.uses_clock);
+        let (year, also) = now.text.split_once(' ').expect("two years");
+        assert_eq!(year, also);
+        let yaml = "{{#ifexpr\n```yaml\nexpr: 3 > 2\nthen: 'a|b'\nelse: '{{CURRENTTIME}}'\n```\n}}";
+        let selected = run(yaml, &[]);
+        assert_eq!(selected.text, "a|b");
+        assert!(!selected.uses_clock);
+        assert_eq!(
+            run(
+                "{{#time\n```yml\nlang: en\nformat: F Y\ndate: 2020-05-03\n```\n}}",
+                &[]
+            )
+            .text,
+            "May 2020"
+        );
+        assert_eq!(
+            run("{{#expr\n```yaml\nexrp: 1\n```\n}}", &[]).text,
+            Notes::default().invalid_fields
+        );
     }
 
     #[test]

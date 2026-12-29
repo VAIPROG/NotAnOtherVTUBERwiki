@@ -3,6 +3,7 @@
 # Keys here are asked for as module.<key>. The file name is the prefix.
 # Shown where a page calls a module (:::Module:Name:function).
 
+invalid_yaml = "Invalid YAML module arguments"
 error = "Module {module}, function {function}: {reason}"
 missing = "there is no module named {module}"
 no_code = "the module page has no ```js block with its code"

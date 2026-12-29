@@ -77,6 +77,13 @@ keeps the authors' names; say on the wiki where its imported pages came from.
 Titles in other scripts get an address made from a hash of the title, the
 same every time, so links to them still work.
 
+### Dates
+
+The importer preserves `#time` and supported CURRENT and LOCAL calendar words.
+Review [UTC date formats](templates.md#dates-and-clocks) before migrating.
+LOCAL uses UTC here. Unsupported date syntax may produce a visible error.
+Previously dropped calls require the original source to recover them.
+
 ### Calculated fields
 
 The importer keeps `{{#expr: ...}}` and `{{#ifexpr: ... | yes | no}}` for the
@@ -87,7 +94,7 @@ time. See [template expressions](templates.md#arithmetic) for the supported subs
 ## What does not
 
 Lua modules (`{{#invoke:}}`), unsupported functions such as
-`#time` and `#ifexist`, `{{PAGENAME}}` inside templates, and extension tags
+`#ifexist`, `{{PAGENAME}}` inside templates, and extension tags
 such as `<dpl>` or `<choose>` are left out and counted in the report. Pages
 in other namespaces (user pages, talk pages, files) are not imported. Files
 themselves come over separately: the report lists how many the pages use.

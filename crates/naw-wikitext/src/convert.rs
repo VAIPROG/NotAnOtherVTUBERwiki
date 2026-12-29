@@ -463,7 +463,7 @@ impl Cx<'_> {
         if let Some(function) = head.strip_prefix('#') {
             let function = function.trim().to_ascii_lowercase();
             return match function.as_str() {
-                "if" | "ifeq" | "switch" | "expr" | "ifexpr" => {
+                "if" | "ifeq" | "switch" | "expr" | "ifexpr" | "time" => {
                     self.report.ok("parser function");
                     format!("{{{{{}}}}}", self.templates(inner))
                 }
@@ -482,6 +482,10 @@ impl Cx<'_> {
 
         // Magic words and functions spelled with a colon.
         let upper = head.to_ascii_uppercase();
+        if !colon && head == upper && naw_markdown::is_calendar_word(head) {
+            self.report.ok("magic word");
+            return format!("{{{{{upper}}}}}");
+        }
         match upper.as_str() {
             "PAGENAME" | "FULLPAGENAME" | "BASEPAGENAME" | "SUBPAGENAME" | "ROOTPAGENAME"
             | "PAGENAMEE" | "ARTICLEPAGENAME" => {

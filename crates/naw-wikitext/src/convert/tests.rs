@@ -124,9 +124,9 @@ fn magic_words_and_parser_functions() {
         "[Self-Introduction](https://www.youtube.com/watch?v=HSvxxKDv3Oc)\n"
     );
     assert_eq!(md("{{#if: x | yes | no }}"), "{{#if: x | yes | no }}\n");
-    let r = report("{{#invoke:Foo|bar}}{{CURRENTYEAR}}");
+    let r = report("{{#invoke:Foo|bar}}{{NUMBEROFPAGES}}");
     assert!(r.unsupported.contains_key("Lua module call"));
-    assert!(r.unsupported.contains_key("{{CURRENTYEAR}}"));
+    assert!(r.unsupported.contains_key("{{NUMBEROFPAGES}}"));
 }
 
 #[test]
@@ -310,6 +310,7 @@ fn unknown_tags_are_reported_and_their_text_kept() {
 fn imported_arithmetic_survives_conversion_and_expands_lazily() {
     use naw_markdown::transclude::{Notes, expand};
     for (source, expected) in [
+        ("{{#time:Y-m-d|2024-03-04}}", "2024-03-04"),
         ("{{#expr: 4 + 2 * 6 }}", "16"),
         ("{{#ifexpr: 2 < 3 | yes | {{#expr:1/0}} }}", "yes"),
         ("{{#ifexpr: {{#expr:8 / 2}} >= 5 | no | yes }}", "yes"),

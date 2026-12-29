@@ -92,3 +92,28 @@ for a minute, so a busy page does not run its modules on every view.
 
 When a call fails, the page shows a warning box with the module, the
 function and the reason, and the rest of the page renders as usual.
+
+## Built-in statistics and YAML arguments
+
+Without a local `module:stats` page, `:::Module:stats:line` emits localized
+article, edit and file counts. Use a field name as the function to retrieve
+one count, for example `:::Module:stats:activeEditors`. A published local
+module overrides the built-in one. Errors in that module remain visible.
+
+A module can also receive the same flat YAML data as a template. Replace
+the argument lines with one fenced YAML block and keep the closing `:::`.
+
+````text
+:::Module:calendar-card:show
+```yaml
+caption: "Release | notes"
+items:
+  - first
+  - second
+```
+:::
+````
+
+The module receives strings, with lists joined by commas. The block is
+limited to 50 lines and 16 KiB. The same field name rules apply as for
+`key = value`. The YAML fence protects template syntax inside from expansion.

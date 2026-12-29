@@ -1,7 +1,11 @@
 //! Markdown to sanitized HTML, the pure core of render-on-write.
 
+mod calendar;
 pub mod categories;
 mod expression;
+pub fn is_calendar_word(name: &str) -> bool {
+    calendar::magic(name).is_some()
+}
 mod scan;
 pub mod transclude;
 pub mod yaml;
@@ -2524,7 +2528,7 @@ pub fn slugify(text: &str) -> String {
 
 /// Render pipeline version, part of the `render_cache` key. Bump it whenever
 /// the output changes for the same input.
-pub const RENDERER_VERSION: i32 = 31;
+pub const RENDERER_VERSION: i32 = 32;
 
 /// A rendered body fragment and its cache key.
 pub struct RenderedBody {

@@ -1955,6 +1955,7 @@ name = "naw-markdown"
 version = "0.8.0"
 dependencies = [
  "ammonia",
+ "chrono",
  "minijinja",
  "naw-core",
  "pulldown-cmark",
