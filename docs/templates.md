@@ -304,3 +304,16 @@ styles of its own: `wiki-card` (a framed box), `wiki-grid` (cards in a
 grid that wraps on a phone), `wiki-badge` (a small pill), `wiki-stat` (a
 big number over a label: `<div class="wiki-stat"><strong>140</strong><span>pages</span></div>`)
 and `wiki-muted` (secondary text).
+
+## Editing calls visually
+
+In the default skin, place the cursor on a new line and open the block
+builder. Choose a built-in function, enter a module and function name,
+or search for a template and click a result to load its declared fields.
+Switch between the form and YAML to check the source. In YAML mode, click
+a missing field to insert it. The preview renders just the block on the
+server. Check the article preview for results that depend on page context.
+
+Place the cursor inside a standalone fenced YAML call to update it.
+Cancel leaves the article untouched. Edit positional calls, inline calls
+and module code directly in the source.

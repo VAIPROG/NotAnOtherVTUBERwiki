@@ -90,6 +90,8 @@
   (data-wrap, data-prefix, data-block, data-link, data-footnote, data-snippet)
   that both the page script and the rich editor understand.
 #}
+{% set builder_js = asset("scripts/builder.js") %}
+{% if builder_js %}<button hidden type="button" class="button-preview" id="open-builder" data-hint="{{ t('builder.edit') }}" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-template" /></svg>{{ t("builder.open") }}</button><span id="call-notice" role="alert"></span>{% endif %}
 <p class="field editor-label"><label for="body-md">{{ t("editor.body") }}</label></p>
 <div class="editor-frame" id="editor-frame">
 <div class="editor-bar" id="editor-bar" role="toolbar" aria-label="{{ t('editor.toolbar') }}" hidden>
@@ -216,6 +218,95 @@
 <div id="live-preview" class="preview-body"><p>{{ t("editor.live_preview_hint") }}</p></div>
 </div>
 </div>
+{% if builder_js %}
+<link rel="stylesheet" href="{{ asset('styles/builder.css') }}" />
+<dialog id="call-builder" aria-labelledby="call-heading">
+  <div id="call-labels" hidden
+    data-insert="{{ t('builder.insert') }}"
+    data-update="{{ t('builder.update') }}"
+    data-tools="{{ t('builder.tools') }}"
+    data-modules="{{ t('builder.modules') }}"
+    data-templates="{{ t('builder.templates') }}"
+    data-template="{{ t('builder.template') }}"
+    data-custom="{{ t('builder.custom') }}"
+    data-name="{{ t('builder.name') }}"
+    data-guide="{{ t('builder.guide') }}"
+    data-remove="{{ t('builder.remove') }}"
+    data-key="{{ t('builder.key') }}"
+    data-value="{{ t('builder.value') }}"
+    data-invalid="{{ t('builder.invalid') }}"
+    data-duplicate="{{ t('builder.duplicate') }}"
+    data-unknown="{{ t('builder.unknown') }}"
+    data-required="{{ t('builder.required') }}"
+    data-line="{{ t('builder.line') }}"
+    data-wait="{{ t('builder.wait') }}"
+    data-failed="{{ t('builder.failed') }}"
+    data-stale="{{ t('builder.stale') }}"
+    data-empty="{{ t('builder.empty') }}"
+    data-search="{{ t('builder.search') }}"
+    data-card="{{ t('builder.card') }}"
+    data-events="{{ t('builder.events') }}"
+    data-age="{{ t('builder.age') }}"
+    data-stats="{{ t('builder.stats') }}"
+    data-time="{{ t('builder.time') }}"
+    data-switch="{{ t('builder.switch') }}"
+    data-expr="{{ t('builder.expr') }}"
+    data-ifexpr="{{ t('builder.ifexpr') }}"
+    data-ifexist="{{ t('builder.ifexist') }}"
+    data-if="{{ t('builder.if') }}"
+    data-ifeq="{{ t('builder.ifeq') }}"
+    data-formatnum="{{ t('builder.formatnum') }}"
+    data-exampletitle="{{ t('builder.exampletitle') }}"
+    data-examplebody="{{ t('builder.examplebody') }}"
+    data-opening="{{ t('builder.opening') }}"
+    data-discussion="{{ t('builder.discussion') }}"
+    data-yes="{{ t('builder.yes') }}"
+    data-no="{{ t('builder.no') }}"
+    data-badname="{{ t('builder.badname') }}"
+    data-datehint="{{ t('builder.datehint') }}"
+    data-eventhint="{{ t('builder.eventhint') }}"
+    data-casehint="{{ t('builder.casehint') }}"
+    data-fieldhint="{{ t('builder.fieldhint') }}"
+    data-errorselection="{{ t('builder.errorselection') }}"
+    data-noresults="{{ t('builder.noresults') }}"></div>
+  <header><strong id="call-heading">{{ t("builder.heading") }}</strong>
+    <button type="button" data-close aria-label="{{ t('builder.cancel') }}">×</button>
+  </header>
+  <div class="call-columns">
+    <div class="call-edit">
+      <label class="field">{{ t("builder.kind") }}<select id="call-kind" class="field-input"></select></label>
+      <div id="call-lookup" hidden>
+        <label class="field">{{ t("builder.name") }}<input id="call-name" class="field-input" autocomplete="off"></label>
+        <div id="call-matches"></div>
+      </div>
+      <div class="call-tabs">
+        <button type="button" data-mode="form">{{ t("builder.form") }}</button>
+        <button type="button" data-mode="yaml">YAML</button>
+      </div>
+      <p class="field-note" id="call-help"></p>
+      <div id="call-form">
+        <div id="call-fields"></div>
+        <datalist id="call-keys"></datalist>
+        <button type="button" class="link-button" id="call-add">+ {{ t("builder.add") }}</button>
+      </div>
+      <textarea id="call-yaml" class="field-input" rows="10" aria-label="YAML" hidden spellcheck="false"></textarea>
+      <div id="call-suggestions"></div>
+      <p role="alert" id="call-error" hidden></p>
+    </div>
+    <div class="call-result">
+      <strong>{{ t("builder.preview") }}</strong>
+      <div id="call-output" class="preview-body" aria-live="polite"></div>
+      <button type="button" class="link-button" id="call-retry" hidden>{{ t("builder.retry") }}</button>
+      <details><summary>{{ t("builder.source") }}</summary><pre><code id="call-code"></code></pre></details>
+    </div>
+  </div>
+  <footer>
+    <button type="button" class="button-preview" data-close>{{ t("builder.cancel") }}</button>
+    <button type="button" class="button-save" id="call-save"></button>
+  </footer>
+</dialog>
+<script type="module" nonce="{{ csp_nonce() }}" src="{{ builder_js }}"></script>
+{% endif %}
 <details class="syntax-help">
 <summary>{{ t("editor.cheatsheet") }}</summary>
 <ul>

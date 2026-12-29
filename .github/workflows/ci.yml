@@ -195,6 +195,9 @@ jobs:
         # features are just gone.
         run: node scripts/check-inline-scripts.mjs skins
 
+      - name: Visual editor round trips and diagnostics
+        run: node --test scripts/builder.test.mjs
+
       - name: No em-dashes in code, comments, templates or documentation
         run: |
           # The pattern is written as an escape so this file does not contain the very
