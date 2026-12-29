@@ -1604,7 +1604,8 @@ enum Pass {
 /// Highlight colors for `==color|text==`, a closed set so author input never
 /// reaches a class name.
 const MARK_COLORS: &[&str] = &[
-    "red", "orange", "yellow", "green", "blue", "violet", "pink", "gray",
+    "red", "orange", "yellow", "green", "blue", "violet", "pink", "gray", "mint", "sky", "coral",
+    "lilac", "aurora", "sunrise", "lagoon", "twilight",
 ];
 
 /// Only six hexadecimal digits ever reach the inline style. Pick the
@@ -2561,7 +2562,7 @@ pub fn slugify(text: &str) -> String {
 
 /// Render pipeline version, part of the `render_cache` key. Bump it whenever
 /// the output changes for the same input.
-pub const RENDERER_VERSION: i32 = 34;
+pub const RENDERER_VERSION: i32 = 35;
 
 /// A rendered body fragment and its cache key.
 pub struct RenderedBody {
@@ -3250,6 +3251,14 @@ mod tests {
         );
         assert!(html.contains("<mark>plain</mark>"), "{html}");
         assert!(html.contains("<mark>nope|x</mark>"), "{html}");
+    }
+
+    #[test]
+    fn palette_names_render_as_known_classes() {
+        for name in super::MARK_COLORS {
+            let html = render_html(&format!("=={name}|Atlas=="));
+            assert!(html.contains(&format!(r#"<mark class="mark-{name}">Atlas</mark>"#)));
+        }
     }
 
     #[test]

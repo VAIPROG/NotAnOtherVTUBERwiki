@@ -7,6 +7,8 @@ test("carry enclosing marks and colors when turning the selection into a block",
   for (const [open, close] of [
     ["**", "**"],
     ["==violet|", "=="],
+    ["==twilight|", "=="],
+    ["==mint|", "=="],
     ["((", "))"],
     ["~~**", "**~~"],
   ]) {
@@ -42,4 +44,20 @@ test("accept RGB hex only and select contrasting ink", () => {
     assert.equal(markerColor(bad), null);
   }
   assert.deepEqual(markedRange("==#80EDC4|Atlas==", 10, 15), [0, 17]);
+});
+
+test("every preset has distinct light and dark styles and preserves the selected text", () => {
+  const read = (name) => readFileSync(new URL("../skins/default/" + name, import.meta.url), "utf8");
+  const palette = read("_formats.html").split('data-group="colors"')[1].split("</section>")[0];
+  const css = read("layout.html");
+  const styles = new Set();
+  for (const [, name] of palette.matchAll(/data-mark="==([a-z]+)\|"/g)) {
+    const rules = css.split("\n").filter((line) => line.includes(".content mark.mark-" + name + " {"));
+    assert.equal(rules.length, 3, name);
+    styles.add(rules[0].split("{")[1]);
+    const open = "==" + name + "|";
+    const text = open + "Atlas==";
+    assert.deepEqual(markedRange(text, open.length, open.length + 5), [0, text.length]);
+  }
+  assert.equal(styles.size, 16);
 });

@@ -10,9 +10,9 @@ export function blockWithSelection(block, text) {
 // carry the enclosing delimiters too, or it would strand them on empty lines.
 export function markedRange(text, from, to) {
   while (from > 0 && to < text.length) {
-    const left = text.slice(Math.max(0, from - 10), from);
+    const left = text.slice(Math.max(0, from - 11), from);
     const token = left.match(
-      /(?:==(?:red|orange|yellow|green|blue|violet|pink|gray|#[a-fA-F0-9]{6})\||\*\*|~~|\+\+|==|\|\||\*|`|\(\()$/,
+      /(?:==(?:red|orange|yellow|green|blue|violet|pink|gray|mint|sky|coral|lilac|aurora|sunrise|lagoon|twilight|#[a-fA-F0-9]{6})\||\*\*|~~|\+\+|==|\|\||\*|`|\(\()$/,
     )?.[0];
     if (!token) break;
     const end = token === "((" ? "))" : token.startsWith("==") ? "==" : token;

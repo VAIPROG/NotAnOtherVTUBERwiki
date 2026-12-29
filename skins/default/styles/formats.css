@@ -489,3 +489,11 @@
   outline-offset: 2px;
 }
 #formats-color #formats-hex:focus { outline: none; box-shadow: none }
+@media (min-width: 701px) {
+  #formats section[data-group="colors"] > [data-item] > span:first-child {
+    height: 2.75rem;
+  }
+  #formats section[data-group="colors"] {
+    row-gap: .5rem;
+  }
+}

@@ -170,7 +170,7 @@
           data-max="{{ body_max }}" data-too-large="{{ t('editor.body_too_large', max=body_max_mb) }}">{{ body_md }}</textarea>
 <div class="editor-status" id="editor-status" aria-live="off" data-format="{{ t('editor.status', words='{words}', chars='{chars}', line='{line}', col='{col}') }}"></div>
 </div>
-<p class="field-note editor-media-note"><a href="{{ base }}/media" target="_blank" rel="noopener">{{ t("media.upload_link") }}</a> · <a href="{{ base }}/emotes" target="_blank" rel="noopener">{{ t("emotes.title") }}</a> <span class="editor-media-status" id="image-status" role="status"></span></p>
+<p class="field-note editor-media-note"><a href="{{ base }}/media" target="_blank" rel="noopener">{{ t("media.upload_link") }}</a> · <a href="{{ base }}/emotes" target="_blank" rel="noopener">{{ t("emotes.title") }}</a> <span id="upload-notice"><span class="editor-media-status" id="image-status" role="status"></span><button type="button" hidden id="retry-file">{{ t("editor.choose_file") }}</button><button type="button" hidden id="hide-upload" aria-label="{{ t('formats.close') }}">×</button></span></p>
 {# Filled and shown by the editor script when a save would leave links to
    pages that do not exist. #}
 <div class="redlink-warn" id="redlink-warn" role="alertdialog" aria-labelledby="redlink-warn-title" data-more="{{ t('editor.redlinks_more', n='{n}') }}" data-bad="{{ t('editor.redlinks_bad') }}" hidden>
@@ -184,7 +184,6 @@
 </div>
 <div class="form-actions">
 <button class="button-save" type="submit">{{ t("editor.save") }}</button>
-{% if not fixed_title or translation_of %}
 {# Edit options in a menu by the save button. A native disclosure, so it
    works without a script; the boxes inside are ordinary form fields. #}
 <details class="edit-options">
@@ -192,9 +191,12 @@
   <div class="eb-menu eb-menu-switches edit-options-panel">
     {% if not fixed_title %}<label class="eb-switch"><input type="checkbox" name="minor" value="1" /><span class="eb-switch-track" aria-hidden="true"></span><span>{{ t("editor.minor") }}<small>{{ t("editor.minor_note") }}</small></span></label>{% endif %}
     {% if translation_of %}<label class="eb-switch"><input type="checkbox" name="synced" value="1" /><span class="eb-switch-track" aria-hidden="true"></span><span>{{ t("translate.synced", source=translation_of) }}<small>{{ t("editor.synced_note") }}</small></span></label>{% endif %}
+    <strong>{{ t("editor.preferences") }}</strong>
+    {% if asset("scripts/formats.js") %}<label class="eb-switch"><input type="checkbox" id="prefer-syntax" /><span class="eb-switch-track" aria-hidden="true"></span><span>{{ t("editor.prefer_syntax") }}</span></label>{% endif %}
+    <label class="eb-switch"><input type="checkbox" id="prefer-left" /><span class="eb-switch-track" aria-hidden="true"></span><span>{{ t("editor.prefer_left") }}</span></label>
+    <button type="button" class="button-preview">{{ t("editor.done") }}</button>
   </div>
 </details>
-{% endif %}
 <button class="button-preview" type="submit" formaction="/preview" formtarget="_blank">{{ t("editor.preview") }}</button>
 <span class="muted-cell autosave-status" id="autosave-status" role="status" aria-live="polite"></span>
 </div>
@@ -315,7 +317,7 @@
 <summary>{{ t("editor.cheatsheet") }}</summary>
 <ul>
 <li><code># H1</code> … <code>###### H6</code>, optional attrs at the end: <code>## Title {id="x" class="y"}</code></li>
-<li><code>**bold**</code>, <code>*italic*</code>, <code>__italic__</code>, <code>~~strike~~</code>, <code>++underline++</code>, <code>==mark==</code>, <code>==red|hot==</code> (red orange yellow green blue violet pink gray), <code>||spoiler||</code>, <code>`code`</code></li>
+<li><code>**bold**</code>, <code>*italic*</code>, <code>__italic__</code>, <code>~~strike~~</code>, <code>++underline++</code>, <code>==mark==</code>, <code>==red|hot==</code> (red orange yellow green blue violet pink gray mint sky coral lilac), <code>==aurora|sky==</code> (aurora sunrise lagoon twilight), <code>||spoiler||</code>, <code>`code`</code></li>
 <li><code>H ~2~ O</code> sub, <code>E=mc ^2^</code> sup (spaces around markers)</li>
 <li><code>[text](https://…)</code> or <code>[[slug|text]]</code> for links</li>
 <li><code>&gt; quote</code>, collapsible: <code>&gt;! Summary</code> then <code>&gt; body</code>; block: <code>:::details Title</code> … <code>:::</code>, pullquote: <code>:::pullquote</code> … <code>:::</code></li>
@@ -369,12 +371,33 @@
     if (ev.key !== "Escape") return;
     menus.forEach(function (menu) { if (menu.open) { menu.open = false; var s = menu.querySelector("summary"); if (s) s.focus(); } });
   });
+  ["prefer-left", "prefer-syntax"].forEach(function (id) {
+    var input = document.getElementById(id);
+    if (!input) return;
+    var key = "naw.editor." + id;
+    try { input.checked = localStorage.getItem(key) === "true"; } catch (_) {}
+    var apply = function () {
+      if (id === "prefer-left") document.body.classList.toggle("editor-alert-left", input.checked);
+      else {
+        var syntax = document.getElementById("formats-syntax");
+        if (syntax) {
+          syntax.checked = input.checked;
+          document.getElementById("formats").classList.toggle("show-syntax", input.checked);
+        }
+      }
+    };
+    apply();
+    input.addEventListener("change", function () {
+      apply();
+      try { localStorage.setItem(key, String(input.checked)); } catch (_) {}
+    });
+  });
   // The options button shows a dot while any option is on.
   var options = document.querySelector(".edit-options");
   if (options) {
     var dot = options.querySelector(".edit-options-on");
     var mark = function () {
-      if (dot) dot.hidden = !options.querySelector("input:checked");
+      if (dot) dot.hidden = !options.querySelector("input[name]:checked");
     };
     options.addEventListener("change", mark);
     mark();
@@ -516,14 +539,25 @@
   if (imageBtn && imageFile && window.fetch && window.FormData) {
     imageBtn.hidden = false;
     var imageMax = parseInt(imageFile.dataset.max, 10) || 0;
-    var say = function (text) { if (imageStatus) imageStatus.textContent = text; };
+    var notice = document.getElementById("upload-notice");
+    var retryFile = document.getElementById("retry-file");
+    var hideUpload = document.getElementById("hide-upload");
+    var say = function (text, progress) {
+      if (!imageStatus) return;
+      var problem = !!text && !progress;
+      notice.classList.toggle("upload-error", problem);
+      retryFile.hidden = hideUpload.hidden = !problem;
+      imageStatus.textContent = text;
+    };
+    retryFile.onclick = function () { imageFile.click(); };
+    hideUpload.onclick = function () { say(""); imageBtn.focus(); };
     var uploadOne = function (file) {
       if (imageMax && file.size > imageMax) {
         return Promise.resolve(file.name + ": " + imageFile.dataset.tooLarge);
       }
       var data = new FormData();
       data.append("file", file);
-      say(imageFile.dataset.uploading.replace("{name}", file.name));
+      say(imageFile.dataset.uploading.replace("{name}", file.name), true);
       return fetch("/media/upload", { method: "POST", headers: { "Accept": "application/json" }, body: data })
         .then(function (res) {
           return res.json().then(function (json) {
@@ -603,7 +637,7 @@
     var runImport = function () {
       var url = importUrl.value.trim();
       if (!url) return;
-      say(imageFile.dataset.uploading.replace("{name}", url));
+      say(imageFile.dataset.uploading.replace("{name}", url), true);
       fetch("/media/import", {
         method: "POST",
         headers: { "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded" },
@@ -720,10 +754,11 @@
       if (draftIdField && json.id) draftIdField.value = json.id;
       if (autosaveStatus) {
         var time = new Date().toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
+        autosaveStatus.classList.remove("draft-error");
         autosaveStatus.textContent = form.getAttribute("data-saved").replace("{time}", time);
       }
     }).catch(function () {
-      if (autosaveStatus) autosaveStatus.textContent = form.getAttribute("data-failed");
+      if (autosaveStatus) { autosaveStatus.classList.add("draft-error"); autosaveStatus.textContent = form.getAttribute("data-failed"); }
     });
   }
   function saveDraft() {
