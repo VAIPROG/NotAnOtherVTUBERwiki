@@ -1,0 +1,81 @@
+<link rel="stylesheet" href="{{ asset('styles/formats.css') }}">
+<dialog id="formats" aria-labelledby="formats-title" data-pins="bold italic link list quote" data-default="text">
+  <header>
+    <strong id="formats-title">{{ t("formats.title") }}</strong>
+    <label><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="formats-search" aria-label="{{ t('formats.find') }}" placeholder="{{ t('formats.find') }}" autocomplete="off"></label>
+    <button type="button" id="formats-close" aria-label="{{ t('formats.close') }}"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="fmt-body">
+    <div id="formats-groups" role="group" aria-label="{{ t('formats.title') }}"></div>
+    <select id="formats-select" aria-label="{{ t('formats.title') }}"><option value="" disabled>{{ t("formats.results") }}</option></select>
+    <div id="formats-results">
+      <section data-group="text" data-icon="bold" aria-label="{{ t('formats.text') }}">
+        <button type="button" data-item="bold"><span aria-hidden="true"><b><span data-example>{{ t("formats.sample") }}</span></b></span><span>{{ t("editor.bold") }}</span></button>
+        <button type="button" data-item="italic"><span aria-hidden="true"><i><span data-example>{{ t("formats.sample") }}</span></i></span><span>{{ t("editor.italic") }}</span></button>
+        <button type="button" data-item="underline"><span aria-hidden="true"><u><span data-example>{{ t("formats.sample") }}</span></u></span><span>{{ t("editor.underline") }}</span></button>
+        <button type="button" data-item="strike"><span aria-hidden="true"><s><span data-example>{{ t("formats.sample") }}</span></s></span><span>{{ t("editor.strike") }}</span></button>
+        <button type="button" data-item="highlight"><span aria-hidden="true"><mark><span data-example>{{ t("formats.sample") }}</span></mark></span><span>{{ t("editor.highlight") }}</span></button>
+        <button type="button" data-item="spoiler"><span aria-hidden="true"><span class="fmt-blur"><span data-example>{{ t("formats.sample") }}</span></span></span><span>{{ t("editor.spoiler") }}</span></button>
+        <button type="button" data-item="code"><span aria-hidden="true"><code><span data-example>{{ t("formats.sample") }}</span></code></span><span>{{ t("editor.code") }}</span></button>
+        <button type="button" data-item="key"><span aria-hidden="true"><kbd>Ctrl</kbd> + <kbd>C</kbd></span><span>{{ t("editor.key") }}</span></button>
+        <button type="button" data-item="color_mark"><span aria-hidden="true"><span class="content"><mark class="mark-yellow"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("editor.color_mark") }}</span></button>
+        <button type="button" data-item="sub" data-mark=" ~" data-end="~ "><span aria-hidden="true">H<sub>2</sub>O</span><span>{{ t("formats.sub") }}</span></button>
+        <button type="button" data-item="sup" data-mark=" ^" data-end="^ "><span aria-hidden="true">x<sup>2</sup></span><span>{{ t("formats.sup") }}</span></button>
+        <button type="button" data-item="link"><span aria-hidden="true"><u class="fmt-link"><span data-example>{{ t("formats.sample") }}</span></u></span><span>{{ t("editor.link") }}</span></button>
+      </section>
+      <section data-group="structure" data-icon="list" aria-label="{{ t('formats.structure') }}">
+        <button type="button" data-item="h1" data-line="# "><span aria-hidden="true"><b>H1</b></span><span>{{ t("editor.heading") }} 1</span></button>
+        <button type="button" data-item="h2"><span aria-hidden="true"><b>H2</b></span><span>{{ t("editor.heading") }} 2</span></button>
+        <button type="button" data-item="h3" data-line="### "><span aria-hidden="true"><b>H3</b></span><span>{{ t("editor.heading") }} 3</span></button>
+        <button type="button" data-item="h4" data-line="#### "><span aria-hidden="true"><b>H4</b></span><span>{{ t("editor.heading") }} 4</span></button>
+        <button type="button" data-item="h5" data-line="##### "><span aria-hidden="true"><b>H5</b></span><span>{{ t("editor.heading") }} 5</span></button>
+        <button type="button" data-item="h6" data-line="###### "><span aria-hidden="true"><b>H6</b></span><span>{{ t("editor.heading") }} 6</span></button>
+        <button type="button" data-item="list"><span aria-hidden="true">• ━━━<br>• ━━━</span><span>{{ t("editor.list") }}</span></button>
+        <button type="button" data-item="numbered"><span aria-hidden="true">1. ━━━<br>2. ━━━</span><span>{{ t("editor.numbered") }}</span></button>
+        <button type="button" data-item="task" data-line="- [ ] "><span aria-hidden="true">☑ ━━━<br>☐ ━━━</span><span>{{ t("formats.task") }}</span></button>
+        <button type="button" data-item="definition" data-insert="A&#10;  : "><span aria-hidden="true"><b>A</b> ━━━</span><span>{{ t("formats.definition") }}</span></button>
+        <button type="button" data-item="separator"><span aria-hidden="true"><span class="fmt-rule"></span></span><span>{{ t("editor.separator") }}</span></button>
+        <button type="button" data-item="break" data-insert="&lt;br&gt;"><span aria-hidden="true">↵</span><span>{{ t("formats.break") }}</span></button>
+      </section>
+      <section data-group="blocks" data-icon="layout-grid" aria-label="{{ t('formats.blocks') }}">
+        <button type="button" data-item="quote"><span aria-hidden="true"><i class="fmt-quote"><span data-example>{{ t("formats.sample") }}</span></i></span><span>{{ t("editor.quote") }}</span></button>
+        <button type="button" data-item="pull" data-insert=":::pullquote&#10;&#10;:::"><span aria-hidden="true"><i>“ <span data-example>{{ t("formats.sample") }}</span> ”</i></span><span>{{ t("formats.pull") }}</span></button>
+        <button type="button" data-item="details"><span aria-hidden="true">▸ <span data-example>{{ t("formats.sample") }}</span></span><span>{{ t("editor.details") }}</span></button>
+        <button type="button" data-item="collapsible"><span aria-hidden="true"><span class="fmt-quote">▾ <span data-example>{{ t("formats.sample") }}</span></span></span><span>{{ t("editor.collapsible") }}</span></button>
+        <button type="button" data-item="alert"><span aria-hidden="true"><span class="fmt-note">ⓘ <span data-example>{{ t("formats.sample") }}</span></span></span><span>{{ t("editor.alert") }}</span></button>
+        <button type="button" data-item="tip" data-insert="&gt; [!TIP]&#10;&gt; "><span aria-hidden="true"><span class="fmt-tip">✧ <span data-example>{{ t("formats.sample") }}</span></span></span><span>{{ t("formats.tip") }}</span></button>
+        <button type="button" data-item="warning" data-insert="&gt; [!WARNING]&#10;&gt; "><span aria-hidden="true"><span class="fmt-warn">⚠ <span data-example>{{ t("formats.sample") }}</span></span></span><span>{{ t("formats.warning") }}</span></button>
+        <button type="button" data-item="important" data-insert="&gt; [!IMPORTANT]&#10;&gt; "><span aria-hidden="true"><span class="fmt-warn">! <span data-example>{{ t("formats.sample") }}</span></span></span><span>{{ t("formats.important") }}</span></button>
+        <button type="button" data-item="caution" data-insert="&gt; [!CAUTION]&#10;&gt; "><span aria-hidden="true"><span class="fmt-warn">‼ <span data-example>{{ t("formats.sample") }}</span></span></span><span>{{ t("formats.caution") }}</span></button>
+        <button type="button" data-item="table"><span aria-hidden="true"><span class="fmt-table"></span></span><span>{{ t("editor.table") }}</span></button>
+        <button type="button" data-item="fence" data-insert="```&#10;&#10;```"><span aria-hidden="true"><code>{ … }</code></span><span>{{ t("formats.fence") }}</span></button>
+        <button type="button" data-item="math"><span aria-hidden="true"><i>πr<sup>2</sup></i></span><span>{{ t("editor.math") }}</span></button>
+        <button type="button" data-item="formula" data-insert="$$&#10;&#10;$$"><span aria-hidden="true">∑ <i>x</i></span><span>{{ t("formats.formula") }}</span></button>
+        <button type="button" data-item="dot" data-insert="```dot&#10;digraph { A -> B }&#10;```"><span aria-hidden="true">A → B</span><span>Graphviz</span></button>
+        <button type="button" data-item="plantuml" data-insert="```plantuml&#10;@startuml&#10;A -> B&#10;@enduml&#10;```"><span aria-hidden="true">┊ → ┊</span><span>PlantUML</span></button>
+        <button type="button" data-item="diagram"><span aria-hidden="true">□ → ◇</span><span>{{ t("editor.diagram") }}</span></button>
+      </section>
+      <section data-group="wiki" data-icon="book" aria-label="{{ t('formats.wiki') }}">
+        <button type="button" data-item="internal" data-mark="[[" data-end="]]"><span aria-hidden="true"><span class="fmt-link">[[ <span data-example>{{ t("formats.sample") }}</span> ]]</span></span><span>{{ t("formats.internal") }}</span></button>
+        <button type="button" data-item="template"><span aria-hidden="true"><code>{{ '{{' }} … {{ '}}' }}</code></span><span>{{ t("editor.template") }}</span></button>
+        <button type="button" data-item="footnote"><span aria-hidden="true">A<sup class="fmt-link">[1]</sup></span><span>{{ t("editor.footnote") }}</span></button>
+        <button type="button" data-item="toc"><span aria-hidden="true">1. ━━━<br>　1.1 ━━</span><span>{{ t("editor.toc") }}</span></button>
+        <button type="button" data-item="emoji" data-insert=":fire:"><span aria-hidden="true">🔥</span><span>{{ t("formats.emoji") }}</span></button>
+        <button type="button" data-item="builder" data-builder><span aria-hidden="true"><span class="fmt-link">#time</span></span><span>{{ t("builder.open") }}</span></button>
+      </section>
+      <section data-group="colors" data-icon="palette" aria-label="{{ t('formats.colors') }}">
+        <button type="button" data-item="red" data-mark="==red|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-red"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.red") }}</span></button>
+        <button type="button" data-item="orange" data-mark="==orange|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-orange"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.orange") }}</span></button>
+        <button type="button" data-item="yellow" data-mark="==yellow|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-yellow"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.yellow") }}</span></button>
+        <button type="button" data-item="green" data-mark="==green|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-green"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.green") }}</span></button>
+        <button type="button" data-item="blue" data-mark="==blue|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-blue"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.blue") }}</span></button>
+        <button type="button" data-item="violet" data-mark="==violet|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-violet"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.violet") }}</span></button>
+        <button type="button" data-item="pink" data-mark="==pink|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-pink"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.pink") }}</span></button>
+        <button type="button" data-item="gray" data-mark="==gray|" data-end="=="><span aria-hidden="true"><span class="content"><mark class="mark-gray"><span data-example>{{ t("formats.sample") }}</span></mark></span></span><span>{{ t("formats.gray") }}</span></button>
+      </section>
+      <div id="formats-empty" hidden><span role="status">{{ t("formats.empty") }}</span><button type="button">{{ t("formats.reset") }}</button></div>
+    </div>
+  </div>
+  <footer><label><input type="checkbox" id="formats-syntax"> {{ t("formats.syntax") }}</label><code id="formats-hint"></code></footer>
+</dialog>
+<script type="module" nonce="{{ csp_nonce() }}" src="{{ asset('scripts/formats.js') }}"></script>

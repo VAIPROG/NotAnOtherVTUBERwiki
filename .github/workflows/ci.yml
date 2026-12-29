@@ -196,7 +196,7 @@ jobs:
         run: node scripts/check-inline-scripts.mjs skins
 
       - name: Visual editor round trips and diagnostics
-        run: node --test scripts/builder.test.mjs
+        run: node --test scripts/builder.test.mjs scripts/formats.test.mjs
 
       - name: No em-dashes in code, comments, templates or documentation
         run: |

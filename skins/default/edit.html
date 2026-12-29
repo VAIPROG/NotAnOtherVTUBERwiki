@@ -95,28 +95,29 @@
 <p class="field editor-label"><label for="body-md">{{ t("editor.body") }}</label></p>
 <div class="editor-frame" id="editor-frame">
 <div class="editor-bar" id="editor-bar" role="toolbar" aria-label="{{ t('editor.toolbar') }}" hidden>
+  <button type="button" id="formats-open" class="eb eb-wide" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-layout-grid"/></svg>{{ t("formats.title") }}</button>
   <div class="eb-group" data-rich-only hidden>
     <button type="button" class="eb" data-rich-undo title="{{ t('editor.undo') }} (Ctrl+Z)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-back-up" /></svg></button>
     <button type="button" class="eb" data-rich-redo title="{{ t('editor.redo') }} (Ctrl+Shift+Z)"><svg class="icon" aria-hidden="true"><use href="#i-arrow-forward-up" /></svg></button>
   </div>
   <div class="eb-group">
-    <button type="button" class="eb" data-prefix="## " title="{{ t('editor.heading') }}"><svg class="icon" aria-hidden="true"><use href="#i-heading" /></svg></button>
-    <button type="button" class="eb" data-wrap="**" title="{{ t('editor.bold') }} (Ctrl+B)"><svg class="icon" aria-hidden="true"><use href="#i-bold" /></svg></button>
-    <button type="button" class="eb" data-wrap="*" title="{{ t('editor.italic') }} (Ctrl+I)"><svg class="icon" aria-hidden="true"><use href="#i-italic" /></svg></button>
-    <button type="button" class="eb" data-wrap="~~" title="{{ t('editor.strike') }}"><svg class="icon" aria-hidden="true"><use href="#i-strikethrough" /></svg></button>
-    <button type="button" class="eb" data-wrap="++" title="{{ t('editor.underline') }}"><svg class="icon" aria-hidden="true"><use href="#i-underline" /></svg></button>
-    <button type="button" class="eb" data-wrap="==" title="{{ t('editor.highlight') }}"><svg class="icon" aria-hidden="true"><use href="#i-highlight" /></svg></button>
-    <button type="button" class="eb" data-wrap="||" title="{{ t('editor.spoiler') }}"><svg class="icon" aria-hidden="true"><use href="#i-eye-off" /></svg></button>
-    <button type="button" class="eb" data-wrap="`" title="{{ t('editor.code') }}"><svg class="icon" aria-hidden="true"><use href="#i-code" /></svg></button>
+    <button data-format="h2" type="button" class="eb" data-prefix="## " title="{{ t('editor.heading') }}"><svg class="icon" aria-hidden="true"><use href="#i-heading" /></svg></button>
+    <button data-format="bold" type="button" class="eb" data-wrap="**" title="{{ t('editor.bold') }} (Ctrl+B)"><svg class="icon" aria-hidden="true"><use href="#i-bold" /></svg></button>
+    <button data-format="italic" type="button" class="eb" data-wrap="*" title="{{ t('editor.italic') }} (Ctrl+I)"><svg class="icon" aria-hidden="true"><use href="#i-italic" /></svg></button>
+    <button data-format="strike" type="button" class="eb" data-wrap="~~" title="{{ t('editor.strike') }}"><svg class="icon" aria-hidden="true"><use href="#i-strikethrough" /></svg></button>
+    <button data-format="underline" type="button" class="eb" data-wrap="++" title="{{ t('editor.underline') }}"><svg class="icon" aria-hidden="true"><use href="#i-underline" /></svg></button>
+    <button data-format="highlight" type="button" class="eb" data-wrap="==" title="{{ t('editor.highlight') }}"><svg class="icon" aria-hidden="true"><use href="#i-highlight" /></svg></button>
+    <button data-format="spoiler" type="button" class="eb" data-wrap="||" title="{{ t('editor.spoiler') }}"><svg class="icon" aria-hidden="true"><use href="#i-eye-off" /></svg></button>
+    <button data-format="code" type="button" class="eb" data-wrap="`" title="{{ t('editor.code') }}"><svg class="icon" aria-hidden="true"><use href="#i-code" /></svg></button>
   </div>
   <div class="eb-group">
-    <button type="button" class="eb" data-link title="{{ t('editor.link') }} (Ctrl+K)"><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg></button>
-    <button type="button" class="eb" data-prefix="- " title="{{ t('editor.list') }}"><svg class="icon" aria-hidden="true"><use href="#i-list" /></svg></button>
-    <button type="button" class="eb" data-prefix="1. " title="{{ t('editor.numbered') }}"><svg class="icon" aria-hidden="true"><use href="#i-list-numbers" /></svg></button>
-    <button type="button" class="eb" data-prefix="&gt; " title="{{ t('editor.quote') }}"><svg class="icon" aria-hidden="true"><use href="#i-blockquote" /></svg></button>
-    <button type="button" class="eb" data-block="| {{ t('editor.table_column') }} | {{ t('editor.table_column') }} |&#10;| --- | --- |&#10;|  |  |" title="{{ t('editor.table') }}"><svg class="icon" aria-hidden="true"><use href="#i-table" /></svg></button>
-    <button type="button" class="eb" data-footnote title="{{ t('editor.footnote') }}"><svg class="icon" aria-hidden="true"><use href="#i-superscript" /></svg></button>
-    <button type="button" class="eb" data-wrap="{{ '{{' }}" data-suffix="{{ '}}' }}" title="{{ t('editor.template') }}"><svg class="icon" aria-hidden="true"><use href="#i-template" /></svg></button>
+    <button data-format="link" type="button" class="eb" data-link title="{{ t('editor.link') }} (Ctrl+K)"><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg></button>
+    <button data-format="list" type="button" class="eb" data-prefix="- " title="{{ t('editor.list') }}"><svg class="icon" aria-hidden="true"><use href="#i-list" /></svg></button>
+    <button data-format="numbered" type="button" class="eb" data-prefix="1. " title="{{ t('editor.numbered') }}"><svg class="icon" aria-hidden="true"><use href="#i-list-numbers" /></svg></button>
+    <button data-format="quote" type="button" class="eb" data-prefix="&gt; " title="{{ t('editor.quote') }}"><svg class="icon" aria-hidden="true"><use href="#i-blockquote" /></svg></button>
+    <button data-format="table" type="button" class="eb" data-block="| {{ t('editor.table_column') }} | {{ t('editor.table_column') }} |&#10;| --- | --- |&#10;|  |  |" title="{{ t('editor.table') }}"><svg class="icon" aria-hidden="true"><use href="#i-table" /></svg></button>
+    <button data-format="footnote" type="button" class="eb" data-footnote title="{{ t('editor.footnote') }}"><svg class="icon" aria-hidden="true"><use href="#i-superscript" /></svg></button>
+    <button data-format="template" type="button" class="eb" data-wrap="{{ '{{' }}" data-suffix="{{ '}}' }}" title="{{ t('editor.template') }}"><svg class="icon" aria-hidden="true"><use href="#i-template" /></svg></button>
   </div>
   <div class="eb-group">
     <button type="button" class="eb" data-emotes title="{{ t('emotes.insert') }}" aria-expanded="false" aria-controls="emote-picker" hidden><svg class="icon" aria-hidden="true"><use href="#i-mood-smile" /></svg></button>
@@ -124,15 +125,15 @@
     <details class="eb-more">
       <summary class="eb" title="{{ t('editor.more') }}"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg></summary>
       <div class="eb-menu" role="menu">
-        <button type="button" role="menuitem" data-block="&#10;---&#10;"><svg class="icon" aria-hidden="true"><use href="#i-separator" /></svg>{{ t("editor.separator") }}</button>
-        <button type="button" role="menuitem" data-wrap="$"><svg class="icon" aria-hidden="true"><use href="#i-math" /></svg>{{ t("editor.math") }}</button>
-        <button type="button" role="menuitem" data-block=">! {{ t('editor.summary_word') }}&#10;> "><svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>{{ t("editor.collapsible") }}</button>
-        <button type="button" role="menuitem" data-block=":::details {{ t('editor.summary_word') }}&#10;&#10;:::"><svg class="icon" aria-hidden="true"><use href="#i-list-details" /></svg>{{ t("editor.details") }}</button>
-        <button type="button" role="menuitem" data-block="&gt; [!NOTE]&#10;&gt; "><svg class="icon" aria-hidden="true"><use href="#i-info-circle" /></svg>{{ t("editor.alert") }}</button>
-        <button type="button" role="menuitem" data-wrap="==yellow|" data-suffix="=="><svg class="icon" aria-hidden="true"><use href="#i-palette" /></svg>{{ t("editor.color_mark") }}</button>
-        <button type="button" role="menuitem" data-wrap="((" data-suffix="))"><svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg>{{ t("editor.key") }}</button>
-        <button type="button" role="menuitem" data-block="```mermaid&#10;graph TD;&#10;```"><svg class="icon" aria-hidden="true"><use href="#i-chart-bar" /></svg>{{ t("editor.diagram") }}</button>
-        <button type="button" role="menuitem" data-snippet="[[toc]]&#10;"><svg class="icon" aria-hidden="true"><use href="#i-list" /></svg>{{ t("editor.toc") }}</button>
+        <button data-format="separator" type="button" role="menuitem" data-block="&#10;---&#10;"><svg class="icon" aria-hidden="true"><use href="#i-separator" /></svg>{{ t("editor.separator") }}</button>
+        <button data-format="math" type="button" role="menuitem" data-wrap="$"><svg class="icon" aria-hidden="true"><use href="#i-math" /></svg>{{ t("editor.math") }}</button>
+        <button data-format="collapsible" type="button" role="menuitem" data-block=">! {{ t('editor.summary_word') }}&#10;> "><svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>{{ t("editor.collapsible") }}</button>
+        <button data-format="details" type="button" role="menuitem" data-block=":::details {{ t('editor.summary_word') }}&#10;&#10;:::"><svg class="icon" aria-hidden="true"><use href="#i-list-details" /></svg>{{ t("editor.details") }}</button>
+        <button data-format="alert" type="button" role="menuitem" data-block="&gt; [!NOTE]&#10;&gt; "><svg class="icon" aria-hidden="true"><use href="#i-info-circle" /></svg>{{ t("editor.alert") }}</button>
+        <button data-format="color_mark" type="button" role="menuitem" data-wrap="==yellow|" data-suffix="=="><svg class="icon" aria-hidden="true"><use href="#i-palette" /></svg>{{ t("editor.color_mark") }}</button>
+        <button data-format="key" type="button" role="menuitem" data-wrap="((" data-suffix="))"><svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg>{{ t("editor.key") }}</button>
+        <button data-format="diagram" type="button" role="menuitem" data-block="```mermaid&#10;graph TD;&#10;```"><svg class="icon" aria-hidden="true"><use href="#i-chart-bar" /></svg>{{ t("editor.diagram") }}</button>
+        <button data-format="toc" type="button" role="menuitem" data-snippet="[[toc]]&#10;"><svg class="icon" aria-hidden="true"><use href="#i-list" /></svg>{{ t("editor.toc") }}</button>
       </div>
     </details>
   </div>
@@ -307,7 +308,10 @@
 </dialog>
 <script type="module" nonce="{{ csp_nonce() }}" src="{{ builder_js }}"></script>
 {% endif %}
-<details class="syntax-help">
+{% if asset("scripts/formats.js") %}
+{% include "_formats.html" ignore missing %}
+{% endif %}
+<details class="syntax-help" id="formats-fallback">
 <summary>{{ t("editor.cheatsheet") }}</summary>
 <ul>
 <li><code># H1</code> … <code>###### H6</code>, optional attrs at the end: <code>## Title {id="x" class="y"}</code></li>

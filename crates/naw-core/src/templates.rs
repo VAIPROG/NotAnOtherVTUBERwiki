@@ -18,6 +18,7 @@ const TEMPLATES: &[&str] = &[
     "icons.svg",
     "page.html",
     "edit.html",
+    "_formats.html",
     "login.html",
     "password.html",
     "two_factor.html",
@@ -294,6 +295,21 @@ mod tests {
             assert!(!egg(&snackers, query, "en"), "an egg for {query:?}");
         }
         assert!(!egg(&default_skin(), "filian", "en"));
+    }
+
+    #[test]
+    fn format_gallery_renders_in_an_inheriting_skin() {
+        let skin = format!("{}/../../skins/snackers", env!("CARGO_MANIFEST_DIR"));
+        let env = load_templates_with_fallback(&skin, &default_skin(), &locales())
+            .expect("inherited skin loads");
+        let html = env
+            .render_str(
+                r#"{% include "_formats.html" ignore missing %}"#,
+                minijinja::context! { lang => "ru" },
+            )
+            .expect("format gallery renders");
+        assert!(html.contains("formats-search"));
+        assert!(html.contains("data-item="));
     }
 
     #[test]

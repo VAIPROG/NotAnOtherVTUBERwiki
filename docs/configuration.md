@@ -145,3 +145,33 @@ WebP picture wider than 480 pixels gets a `srcset` of WebP copies at 480,
 time a browser asks for it; until then that request is sent to the original. The engine rebuilds every drawing from an allowlist of SVG elements
 before storing it, and serves it with a policy that forbids scripts, so the
 worker is never trusted with the reader's safety.
+
+## Format gallery
+
+Select text and open **Formats** in the editor. Search by label or Markdown,
+or browse the samples. **Syntax** reveals the markup. Enter applies the first
+match for a nonempty search. Escape dismisses the dialog.
+
+A skin can override just `_formats.html`. Copy it from the default skin.
+Reorder sections and buttons, remove unwanted entries, or add a section
+with a unique `data-group`, an accessible label and an optional `data-icon`
+from the skin sprite. Set `data-default` to the initial group. Set
+`data-pins` to the space-separated IDs of existing toolbar commands to
+keep visible. Commands from the overflow menu stay in that menu.
+
+Each button has a unique ID in `data-item`, a sample and a label. Match an
+existing toolbar command by ID, or supply a wrapper (`data-mark` and optional
+`data-end`), a line prefix (`data-line`) or a block (`data-insert`, with a
+blank line for the selection). Add search aliases with `data-tags`.
+For example, in an existing section:
+
+```html
+<button type="button" data-item="source-link" data-mark="[[" data-end="]]" data-tags="page reference">
+  <span aria-hidden="true"><u data-example>Article</u></span><span>Page link</span>
+</button>
+```
+
+Override `--fmt-paper`, `--fmt-accent`, `--fmt-size` (minimum sample width)
+and `--fmt-radius` on `html #formats` in the skin theme. Samples are local
+illustrations. The article preview uses the server renderer. Removing an
+entry only affects the interface. It does not disable Markdown or shortcuts.

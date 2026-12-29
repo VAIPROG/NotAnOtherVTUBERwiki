@@ -1,0 +1,213 @@
+// Reuse the editor's commands so selection, undo and keyboard editing stay in sync.
+export function blockWithSelection(block, text) {
+  if (block.includes("\n\n")) return block.replace("\n\n", () => "\n" + text + "\n");
+  if (block.endsWith("> ")) return block + text.replaceAll("\n", "\n> ");
+  if (block.endsWith(": ")) return block + text;
+  return text + "\n" + block;
+}
+
+// A mark command keeps the inner text selected. A following block must
+// carry the enclosing delimiters too, or it would strand them on empty lines.
+export function markedRange(text, from, to) {
+  while (from > 0 && to < text.length) {
+    const left = text.slice(Math.max(0, from - 10), from);
+    const token = left.match(
+      /(?:==(?:red|orange|yellow|green|blue|violet|pink|gray)\||\*\*|~~|\+\+|==|\|\||\*|`|\(\()$/,
+    )?.[0];
+    if (!token) break;
+    const end = token === "((" ? "))" : token.startsWith("==") ? "==" : token;
+    if (!text.startsWith(end, to)) break;
+    from -= token.length;
+    to += end.length;
+  }
+  return [from, to];
+}
+
+function mount(dialog) {
+  const byId = (id) => document.getElementById("formats-" + id);
+  const opener = byId("open"),
+    search = byId("search"),
+    groups = byId("groups"),
+    results = byId("results");
+  const bar = document.getElementById("editor-bar"),
+    area = document.getElementById("body-md");
+  const commands = new Map(Array.from(bar.querySelectorAll("[data-format]"), (b) => [b.dataset.format, b]));
+  const sections = Array.from(results.querySelectorAll("section"));
+  const actions = new Map();
+  let active = dialog.dataset.default,
+    selection = "",
+    start,
+    end;
+  for (const item of results.querySelectorAll("[data-item]")) {
+    const d = item.dataset;
+    const original = commands.get(d.item);
+    const cmd = original ? { ...original.dataset } : {};
+    if (d.mark) {
+      cmd.wrap = d.mark;
+      cmd.suffix = d.end ?? d.mark;
+    }
+    if (d.line) cmd.prefix = d.line;
+    if (d.insert) cmd.block = d.insert;
+    const syntax = cmd.wrap
+      ? cmd.wrap + "…" + (cmd.suffix || cmd.wrap)
+      : cmd.prefix
+        ? cmd.prefix + "…"
+        : cmd.block || cmd.snippet || ("link" in cmd ? "[…](https://)" : "footnote" in cmd ? "[^1]" : "");
+    if (!syntax && !("builder" in d && document.getElementById("open-builder"))) {
+      item.remove();
+      continue;
+    }
+    const code = document.createElement("code");
+    code.textContent = syntax.trim().replaceAll("\n", " ↵ ");
+    item.append(code);
+    const label = item.children[1].textContent;
+    const hint = original?.title.match(/\(Ctrl[^)]+\)/)?.[0] || "";
+    item.setAttribute("aria-label", label);
+    actions.set(item, {
+      cmd,
+      syntax: code.textContent,
+      hint,
+      keywords: [label, d.item, d.tags, syntax, hint].join(" ").toLowerCase(),
+    });
+    item.onclick = () => {
+      dialog.close();
+      area.setSelectionRange(start, end);
+      if ("builder" in d) {
+        document.getElementById("open-builder").click();
+        return;
+      }
+      const proxy = document.createElement("button");
+      proxy.type = "button";
+      proxy.hidden = true;
+      if (selection && (cmd.block || cmd.snippet)) {
+        const [from, to] = markedRange(area.value, area.selectionStart, area.selectionEnd);
+        if (from !== area.selectionStart) {
+          area.setSelectionRange(from, to);
+          area.dispatchEvent(new Event("input"));
+          selection = area.value.slice(from, to);
+        }
+      }
+      if (selection && "footnote" in cmd) {
+        area.setSelectionRange(area.selectionEnd, area.selectionEnd);
+        area.dispatchEvent(new Event("input"));
+      }
+      if (selection && cmd.block) {
+        proxy.dataset.snippet = "\n" + blockWithSelection(cmd.block, selection) + "\n";
+      } else if (selection && cmd.snippet) proxy.dataset.snippet = selection + "\n" + cmd.snippet;
+      else Object.assign(proxy.dataset, cmd);
+      bar.append(proxy);
+      try {
+        proxy.click();
+      } finally {
+        proxy.remove();
+      }
+    };
+  }
+  if (!actions.size) return;
+  function hint(item) {
+    const action = actions.get(item);
+    byId("hint").textContent = action ? [action.syntax, action.hint].filter(Boolean).join("   ") : "";
+  }
+  const buttons = new Map();
+  for (const section of sections) {
+    if (!section.querySelector("[data-item]")) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = section.getAttribute("aria-label");
+    byId("select").add(new Option(b.textContent, section.dataset.group));
+    if (section.dataset.icon) {
+      const icon = opener.querySelector("svg").cloneNode(true);
+      icon.querySelector("use").setAttribute("href", "#i-" + section.dataset.icon);
+      b.prepend(icon);
+    }
+    b.onclick = () => {
+      active = section.dataset.group;
+      search.value = "";
+      filter();
+    };
+    groups.append(b);
+    buttons.set(section, b);
+  }
+  byId("select").onchange = (e) => {
+    active = e.target.value;
+    search.value = "";
+    filter();
+  };
+  function filter() {
+    const q = search.value.trim().toLowerCase();
+    byId("select").value = q ? "" : active;
+    for (const [section, b] of buttons) {
+      b.setAttribute("aria-pressed", String(!q && section.dataset.group === active));
+      for (const item of section.querySelectorAll("[data-item]")) {
+        item.hidden = q ? !actions.get(item).keywords.includes(q) : section.dataset.group !== active;
+      }
+      section.hidden = !section.querySelector("[data-item]:not([hidden])");
+    }
+    const first = results.querySelector("[data-item]:not([hidden])");
+    byId("empty").hidden = !!first;
+    results.scrollTop = 0;
+    hint(first);
+  }
+  search.oninput = filter;
+  search.onkeydown = (e) => {
+    if (e.isComposing) return;
+    const first = results.querySelector("[data-item]:not([hidden])");
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      first?.focus();
+    }
+    if (e.key === "Enter" && search.value.trim()) {
+      e.preventDefault();
+      first?.click();
+    }
+  };
+  for (const type of ["focusin", "pointerover"])
+    results.addEventListener(type, (e) => {
+      const item = e.target.closest("[data-item]");
+      if (item) hint(item);
+    });
+  byId("empty").querySelector("button").onclick = () => {
+    search.value = "";
+    filter();
+    search.focus();
+  };
+  const restore = () => area.setSelectionRange(start, end);
+  dialog.addEventListener("cancel", restore);
+  byId("close").onclick = () => {
+    dialog.close();
+    restore();
+  };
+  byId("syntax").onchange = (e) => dialog.classList.toggle("show-syntax", e.target.checked);
+  opener.onclick = () => {
+    start = area.selectionStart;
+    end = area.selectionEnd;
+    selection = area.value.slice(area.selectionStart, area.selectionEnd);
+    for (const el of results.querySelectorAll("[data-example]")) {
+      el.dataset.sample ??= el.textContent;
+      el.textContent = selection.trim().slice(0, 40) || el.dataset.sample;
+    }
+    search.value = "";
+    filter();
+    dialog.showModal();
+    if (matchMedia("(pointer:fine)").matches) search.focus();
+  };
+  if (!sections.some((s) => s.dataset.group === active && buttons.has(s)))
+    active = buttons.keys().next().value.dataset.group;
+  const pins = new Set((dialog.dataset.pins || "").split(/\s+/));
+  for (const [id, b] of commands) b.hidden = !pins.has(id);
+  for (const group of bar.querySelectorAll(".eb-group")) {
+    if (
+      group.querySelector("[data-format]") &&
+      !group.querySelector("button:not([hidden]),[data-image],[data-emotes]")
+    )
+      group.hidden = true;
+  }
+  const more = bar.querySelector(".eb-more:not(.eb-view)");
+  if (more && !more.querySelector("button:not([hidden])")) more.hidden = true;
+  byId("fallback").hidden = true;
+  opener.hidden = false;
+}
+if (typeof document !== "undefined") {
+  const dialog = document.getElementById("formats");
+  if (dialog?.showModal) mount(dialog);
+}
