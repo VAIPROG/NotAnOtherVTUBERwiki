@@ -363,6 +363,20 @@ fn detail_from(body: &[u8], content_type: Option<&HeaderValue>) -> Option<String
     Some(text.to_string())
 }
 
+// Never queue a second database lookup to decorate a pool failure.
+// Replacing the body must preserve the marker consumed by observe.
+fn pool_failure_page(
+    original: &Response,
+    render_local: impl FnOnce() -> Response,
+) -> Option<Response> {
+    let marker = *original
+        .extensions()
+        .get::<naw_core::error::PoolTimeout>()?;
+    let mut page = render_local();
+    page.extensions_mut().insert(marker);
+    Some(page)
+}
+
 /// The error page middleware.
 pub async fn layer(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let headers = req.headers().clone();
@@ -388,6 +402,13 @@ pub async fn layer(State(state): State<AppState>, req: Request, next: Next) -> R
     let kind = marked
         .map(|m| m.kind)
         .unwrap_or_else(|| Kind::from_status(status));
+    if let Some(page) = pool_failure_page(&response, || {
+        let skin = state.skin.current();
+        let lang = bare_language(&headers, &|code| skin.messages.has(code));
+        render_bare(&state, kind, status, request_id.as_deref(), &lang)
+    }) {
+        return page;
+    }
     let variant = marked.and_then(|m| m.variant);
     let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
     // Error bodies are tiny; the cap guards against a streamed one.
@@ -605,6 +626,21 @@ mod tests {
             "en",
             "an unknown prefix is skipped"
         );
+    }
+
+    #[test]
+    fn pool_failure_uses_local_html_and_keeps_diagnostics() {
+        use naw_core::error::{AppError, PoolTimeout};
+        let original = AppError::Database(sqlx::Error::PoolTimedOut).into_response();
+        let page = pool_failure_page(&original, || {
+            (original.status(), axum::response::Html("local")).into_response()
+        })
+        .expect("local pool error page");
+        assert!(page.extensions().get::<PoolTimeout>().is_some());
+        assert!(is_html(&page));
+        assert_eq!(page.status(), original.status());
+        let other = AppError::Internal.into_response();
+        assert!(pool_failure_page(&other, || unreachable!()).is_none());
     }
 
     #[test]

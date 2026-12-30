@@ -69,7 +69,11 @@ fn log_headers(req: &Request<Body>, id: &str) {
 }
 
 /// Assigns an id, times the request and attaches the id to the response.
-pub async fn layer(mut req: Request<Body>, next: Next) -> Response {
+pub async fn layer(
+    axum::extract::State(db): axum::extract::State<sqlx::PgPool>,
+    mut req: Request<Body>,
+    next: Next,
+) -> Response {
     let settings = logging::settings_from_env();
     let id = incoming_id(&req).unwrap_or_else(short_id);
     // Handed down so an error page can print the id before the header exists.
@@ -103,7 +107,15 @@ pub async fn layer(mut req: Request<Body>, next: Next) -> Response {
         .is_some();
     crate::metrics::record(method.as_str(), &path, status, elapsed_ms, timed_out);
     if status >= 500 {
-        crate::metrics::server_error(&id, method.as_str(), &path, status);
+        let pool = timed_out.then(|| {
+            format!(
+                "pool timeout (open={}, idle={}, max={})",
+                db.size(),
+                db.num_idle(),
+                db.options().get_max_connections()
+            )
+        });
+        crate::metrics::server_error(&id, method.as_str(), &path, status, pool.as_deref());
     }
 
     if let Ok(value) = HeaderValue::from_str(&id) {
@@ -111,7 +123,7 @@ pub async fn layer(mut req: Request<Body>, next: Next) -> Response {
     }
 
     if status >= 500 {
-        tracing::error!(request_id = %id, %method, path = %path, status, elapsed_ms, "request failed");
+        tracing::error!(request_id = %id, %method, route = crate::metrics::group(method.as_str(), &path), status, elapsed_ms, pool_timeout = timed_out, pool_open = db.size(), pool_idle = db.num_idle(), pool_max = db.options().get_max_connections(), "request failed");
     } else if settings.trace {
         tracing::debug!(request_id = %id, %method, path = %path, status, elapsed_ms, "request out");
         if let Some(kind) = response.headers().get(header::CONTENT_TYPE) {

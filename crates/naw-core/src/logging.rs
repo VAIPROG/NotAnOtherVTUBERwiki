@@ -28,7 +28,7 @@ pub fn default_filter(trace: bool) -> &'static str {
     if trace {
         "naw=trace,naw_web=trace,naw_core=trace,tower_http=debug,sqlx=warn"
     } else {
-        "naw=info,tower_http=info"
+        "naw=info,tower_http=info,sqlx::pool::acquire=warn"
     }
 }
 

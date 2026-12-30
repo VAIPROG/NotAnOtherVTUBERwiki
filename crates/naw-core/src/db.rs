@@ -12,6 +12,7 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations"
 pub async fn connect(database_url: &str) -> Result<PgPool, AppError> {
     PgPoolOptions::new()
         .max_connections(10)
+        .acquire_slow_threshold(Duration::from_millis(500))
         .acquire_timeout(Duration::from_secs(5))
         .connect(database_url)
         .await

@@ -293,15 +293,28 @@ pub(crate) fn record(method: &str, path: &str, status: u16, elapsed_ms: u128, po
 }
 
 /// A 5xx answer, kept with its request id for the error list.
-pub(crate) fn server_error(request_id: &str, method: &str, path: &str, status: u16) {
+pub(crate) fn server_error(
+    request_id: &str,
+    method: &str,
+    path: &str,
+    status: u16,
+    pool: Option<&str>,
+) {
     if let Ok(mut pending) = PENDING_ERRORS.lock()
         && pending.len() < 500
     {
         let route = group(method, path);
         pending.push(ErrorEvent {
             source: "response",
-            fingerprint: format!("{status} {route}"),
-            message: format!("{status} on {method} {route}"),
+            fingerprint: if pool.is_some() {
+                format!("{status} {route} pool timeout")
+            } else {
+                format!("{status} {route}")
+            },
+            message: match pool {
+                Some(detail) => format!("{status} on {method} {route}: {detail}"),
+                None => format!("{status} on {method} {route}"),
+            },
             request_id: Some(request_id.to_owned()),
             method: Some(method.to_owned()),
             path: Some(path.chars().take(300).collect()),
@@ -379,8 +392,8 @@ pub(crate) async fn flush(state: &AppState) {
     }
     // The dashboard and the periodic task can flush at the same time.
     // A second caller leaves new events queued for the next pass.
-    static WRITING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let Ok(_writer) = WRITING.try_lock() else {
+    static RETRY: tokio::sync::Mutex<Vec<ErrorEvent>> = tokio::sync::Mutex::const_new(Vec::new());
+    let Ok(mut retry) = RETRY.try_lock() else {
         return;
     };
     let mut events: Vec<ErrorEvent> = PENDING_ERRORS
@@ -408,6 +421,7 @@ pub(crate) async fn flush(state: &AppState) {
             status: None,
         });
     }
+    events.splice(..0, retry.drain(..));
     // PostgreSQL text rejects NUL. One malformed log must not lose the batch.
     for event in &mut events {
         event.sanitize();
@@ -415,10 +429,28 @@ pub(crate) async fn flush(state: &AppState) {
     match store_errors(&state.db, &events).await {
         Ok(problems) if !problems.is_empty() => crate::alerts::new_errors(state, problems),
         Ok(_) => {}
+        // No statement was sent on acquisition timeout. Other errors may
+        // have committed, so replaying those would risk duplicate records.
+        Err(sqlx::Error::PoolTimedOut) => {
+            let dropped = retain_for_retry(&mut events);
+            *retry = events;
+            tracing::warn!(
+                queued = retry.len(),
+                dropped,
+                "pool timeout storing errors, retrying next flush"
+            );
+        }
         Err(err) => {
             tracing::warn!(error = %err, count = events.len(), "could not store error batch")
         }
     }
+}
+
+// Keep the most recent two full flushes during a prolonged outage.
+fn retain_for_retry(events: &mut Vec<ErrorEvent>) -> usize {
+    let dropped = events.len().saturating_sub(2000);
+    events.drain(..dropped);
+    dropped
 }
 
 /// PostgreSQL reads the table as it was before the data-modifying CTE.
@@ -679,6 +711,12 @@ mod tests {
             path: None,
             status: None,
         };
+        let mut queued: Vec<_> = (0..2003).map(|i| log("pool", &i.to_string())).collect();
+        assert_eq!(retain_for_retry(&mut queued), 3);
+        assert_eq!(queued.len(), 2000);
+        assert_eq!(queued[0].message, "3");
+        assert_eq!(queued[1999].message, "2002");
+        assert_eq!(retain_for_retry(&mut queued), 0);
         let mut batch = [
             log("pool", "timeout 1"),
             log("pool", "time\0out 2"),

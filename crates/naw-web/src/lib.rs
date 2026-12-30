@@ -423,7 +423,10 @@ fn routes(state: AppState) -> Router {
                 // Outside everything that renders, so a page's nonce is the one its header allows.
                 .layer(axum::middleware::from_fn(csp::layer))
                 // Outermost after the panic guard, so every response gets an id.
-                .layer(axum::middleware::from_fn(observe::layer))
+                .layer(axum::middleware::from_fn_with_state(
+                    state.db.clone(),
+                    observe::layer,
+                ))
                 // Before the session and the error pages, so a request turned away
                 // costs no database work; inside observe, so it is still counted.
                 .layer(axum::middleware::from_fn_with_state(
@@ -471,7 +474,8 @@ fn routes(state: AppState) -> Router {
                         axum::http::HeaderValue::from_static("nosniff"),
                     ),
                 )
-                .layer(tower_http::trace::TraceLayer::new_for_http()),
+                // observe records failures with route, request id and pool context.
+                .layer(tower_http::trace::TraceLayer::new_for_http().on_failure(())),
         )
         .with_state(state)
 }
