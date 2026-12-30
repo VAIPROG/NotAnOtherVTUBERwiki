@@ -7,7 +7,12 @@
         "ordinal": 0,
         "name": "fingerprint!",
         "type_info": "Text",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "error_events",
+            "name": "fingerprint"
+          }
+        }
       }
     ],
     "parameters": {
@@ -23,7 +28,7 @@
       ]
     },
     "nullable": [
-      null
+      false
     ]
   },
   "hash": "1e66e8084c037c8692a34734088150a7f75e0bdbad787a2918fc6043f43fc71b"
