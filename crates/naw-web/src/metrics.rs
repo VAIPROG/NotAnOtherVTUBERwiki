@@ -381,21 +381,37 @@ pub(crate) async fn flush(state: &AppState) {
     if let Ok(mut current) = CURRENT.lock() {
         roll(&mut current, now_minute());
     }
-    let minutes: Vec<Finished> = UNWRITTEN
-        .lock()
-        .map(|mut u| std::mem::take(&mut *u))
-        .unwrap_or_default();
-    for minute in &minutes {
-        if let Err(err) = write_minute(&state.db, minute).await {
-            tracing::warn!(error = %err, "could not write a metrics minute");
-        }
-    }
     // The dashboard and the periodic task can flush at the same time.
     // A second caller leaves new events queued for the next pass.
     static RETRY: tokio::sync::Mutex<Vec<ErrorEvent>> = tokio::sync::Mutex::const_new(Vec::new());
     let Ok(mut retry) = RETRY.try_lock() else {
         return;
     };
+    let minutes: Vec<Finished> = UNWRITTEN
+        .lock()
+        .map(|mut u| std::mem::take(&mut *u))
+        .unwrap_or_default();
+    for (index, minute) in minutes.iter().enumerate() {
+        match write_minute(&state.db, minute).await {
+            Ok(()) => {}
+            Err(sqlx::Error::PoolTimedOut) => {
+                // No connection was granted. Keep unsent minutes in order
+                // and avoid another five-second wait for the error batch.
+                if let Ok(mut queue) = UNWRITTEN.lock() {
+                    queue.splice(..0, minutes.into_iter().skip(index));
+                    let excess = queue.len().saturating_sub(RECENT_MINUTES);
+                    queue.drain(..excess);
+                    tracing::warn!(
+                        queued = queue.len(),
+                        dropped = excess,
+                        "metrics waiting for database pool"
+                    );
+                }
+                return;
+            }
+            Err(err) => tracing::warn!(error = %err, "could not write a metrics minute"),
+        }
+    }
     let mut events: Vec<ErrorEvent> = PENDING_ERRORS
         .lock()
         .map(|mut p| std::mem::take(&mut *p))
@@ -507,6 +523,8 @@ async fn store_errors(
 async fn write_minute(db: &sqlx::PgPool, minute: &Finished) -> Result<(), sqlx::Error> {
     let at = time::OffsetDateTime::from_unix_timestamp(minute.start * 60)
         .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+    // One checkout per minute. Route counters and the peak must commit together.
+    let mut tx = db.begin().await?;
     for (group, agg) in &minute.groups {
         let hist: Vec<i32> = agg
             .hist
@@ -534,7 +552,7 @@ async fn write_minute(db: &sqlx::PgPool, minute: &Finished) -> Result<(), sqlx::
             i64::try_from(agg.sum_ms).unwrap_or(i64::MAX),
             i32::try_from(agg.max_ms).unwrap_or(i32::MAX)
         )
-        .execute(db)
+        .execute(&mut *tx)
         .await?;
     }
     sqlx::query!(
@@ -543,9 +561,9 @@ async fn write_minute(db: &sqlx::PgPool, minute: &Finished) -> Result<(), sqlx::
         at,
         i32::try_from(minute.peak_in_flight).unwrap_or(i32::MAX)
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    Ok(())
+    tx.commit().await
 }
 
 async fn prune(db: &sqlx::PgPool) {
@@ -698,6 +716,28 @@ mod tests {
         assert_eq!(group("GET", "/admin/monitoring"), "admin");
         assert_eq!(group("POST", "/password/forgot"), "account");
         assert_eq!(group("POST", "/filian/watch"), "action");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn minute_rolls_back_when_peak_write_fails(db: sqlx::PgPool) -> Result<(), sqlx::Error> {
+        sqlx::query("ALTER TABLE metrics_load ADD CHECK (peak_in_flight < 10)")
+            .execute(&db)
+            .await?;
+        let mut agg = Agg::default();
+        agg.add(500, 5200);
+        let mut minute = Finished {
+            start: now_minute(),
+            groups: BTreeMap::from([("page", agg.clone()), ("diff", agg)]),
+            peak_in_flight: 11,
+        };
+        assert!(write_minute(&db, &minute).await.is_err());
+        minute.peak_in_flight = 4;
+        write_minute(&db, &minute).await?;
+        let counts: Vec<i32> = sqlx::query_scalar("SELECT requests FROM metrics_minutes")
+            .fetch_all(&db)
+            .await?;
+        assert_eq!(counts, [1, 1]);
+        Ok(())
     }
 
     #[sqlx::test(migrations = "../../migrations")]
