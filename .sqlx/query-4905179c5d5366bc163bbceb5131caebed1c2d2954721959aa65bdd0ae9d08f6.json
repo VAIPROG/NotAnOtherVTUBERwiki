@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n           (SELECT role::text FROM wiki_memberships WHERE user_id = $1 AND wiki_id = $2) AS role,\n           (SELECT bool_or(kind = 'ban') FROM sanctions\n            WHERE user_id = $1 AND wiki_id = $2 AND lifted_at IS NULL\n              AND (expires_at IS NULL OR expires_at > now())) AS banned,\n           array_agg(capability) FILTER (WHERE allowed) AS grants,\n           array_agg(capability) FILTER (WHERE NOT allowed) AS denials\n         FROM user_capabilities WHERE user_id = $1 AND wiki_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "banned",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "grants",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "denials",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "4905179c5d5366bc163bbceb5131caebed1c2d2954721959aa65bdd0ae9d08f6"
+}

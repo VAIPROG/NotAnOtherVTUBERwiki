@@ -489,6 +489,50 @@ impl Actor {
     }
 }
 
+struct WikiAccess {
+    membership: Option<WikiRole>,
+    overrides: Vec<(Capability, bool)>,
+    sanction: Option<Sanction>,
+}
+
+// One snapshot per request. Aggregation returns one row even for a reader
+// without overrides. A NULL bool_or means no active sanction, false means mute.
+async fn wiki_access(
+    db: &sqlx::PgPool,
+    user_id: Uuid,
+    wiki_id: Uuid,
+) -> Result<WikiAccess, AppError> {
+    let row = sqlx::query!(
+        "SELECT
+           (SELECT role::text FROM wiki_memberships WHERE user_id = $1 AND wiki_id = $2) AS role,
+           (SELECT bool_or(kind = 'ban') FROM sanctions
+            WHERE user_id = $1 AND wiki_id = $2 AND lifted_at IS NULL
+              AND (expires_at IS NULL OR expires_at > now())) AS banned,
+           array_agg(capability) FILTER (WHERE allowed) AS grants,
+           array_agg(capability) FILTER (WHERE NOT allowed) AS denials
+         FROM user_capabilities WHERE user_id = $1 AND wiki_id = $2",
+        user_id,
+        wiki_id
+    )
+    .fetch_one(db)
+    .await?;
+    let mut overrides = Vec::new();
+    for (names, allowed) in [(row.grants, true), (row.denials, false)] {
+        for name in names.unwrap_or_default() {
+            if let Some(capability) = Capability::parse(&name) {
+                overrides.push((capability, allowed));
+            }
+        }
+    }
+    Ok(WikiAccess {
+        membership: row.role.as_deref().and_then(WikiRole::parse),
+        overrides,
+        sanction: row
+            .banned
+            .map(|ban| if ban { Sanction::Ban } else { Sanction::Mute }),
+    })
+}
+
 /// Builds the actor for one request against one wiki. Anonymous visitors
 /// cost no query.
 pub async fn resolve(
@@ -501,45 +545,7 @@ pub async fn resolve(
     let Some(user) = user else {
         return Ok(Actor::anonymous(rules));
     };
-    let membership = sqlx::query!(
-        r#"SELECT role::text AS role FROM wiki_memberships WHERE user_id = $1 AND wiki_id = $2"#,
-        user.id,
-        wiki_id
-    )
-    .fetch_optional(db)
-    .await?
-    .and_then(|row| row.role)
-    .as_deref()
-    .and_then(WikiRole::parse);
-    let overrides = sqlx::query!(
-        "SELECT capability, allowed FROM user_capabilities WHERE user_id = $1 AND wiki_id = $2",
-        user.id,
-        wiki_id
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .filter_map(|row| Capability::parse(&row.capability).map(|cap| (cap, row.allowed)))
-    .collect();
-    // A ban outranks a mute. Install-wide bans are refused by the session layer.
-    let sanction = sqlx::query_scalar!(
-        "SELECT kind FROM sanctions
-         WHERE user_id = $1 AND wiki_id = $2 AND lifted_at IS NULL
-           AND (expires_at IS NULL OR expires_at > now())",
-        user.id,
-        wiki_id
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .map(|kind| {
-        if kind == "ban" {
-            Sanction::Ban
-        } else {
-            Sanction::Mute
-        }
-    })
-    .max_by_key(|s| matches!(s, Sanction::Ban));
+    let access = wiki_access(db, user.id, wiki_id).await?;
     Ok(Actor {
         user_id: Some(user.id),
         username: Some(user.username.clone()),
@@ -547,16 +553,87 @@ pub async fn resolve(
         avatar_url: user.avatar_url.clone(),
         email_verified: user.email_verified,
         global: GlobalRole::parse(&user.global_role),
-        membership,
+        membership: access.membership,
         rules,
-        overrides,
-        sanction,
+        overrides: access.overrides,
+        sanction: access.sanction,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn access_is_current_and_scoped_to_one_wiki_and_reader(
+        db: sqlx::PgPool,
+    ) -> Result<(), AppError> {
+        let user = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let wiki = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        sqlx::query("INSERT INTO users(id,username) VALUES ($1,'reader'),($2,'other')")
+            .bind(user)
+            .bind(other)
+            .execute(&db)
+            .await?;
+        sqlx::query("INSERT INTO wikis(id,slug,name) VALUES ($1,'one','One'),($2,'two','Two')")
+            .bind(wiki)
+            .bind(second)
+            .execute(&db)
+            .await?;
+        sqlx::query(
+            "INSERT INTO wiki_memberships(user_id,wiki_id,role) VALUES ($1,$2,'moderator')",
+        )
+        .bind(user)
+        .bind(wiki)
+        .execute(&db)
+        .await?;
+        let initial = wiki_access(&db, user, wiki).await?;
+        assert_eq!(initial.membership, Some(WikiRole::Moderator));
+        assert!(initial.overrides.is_empty());
+        assert_eq!(initial.sanction, None);
+        sqlx::query(
+            "INSERT INTO user_capabilities(user_id,wiki_id,capability,allowed)
+            VALUES ($1,$2,'page.edit',false),($1,$2,'page.lock',true),($1,$2,'unknown',true)",
+        )
+        .bind(user)
+        .bind(wiki)
+        .execute(&db)
+        .await?;
+        sqlx::query(
+            "INSERT INTO sanctions(id,user_id,wiki_id,kind,reason,expires_at)
+            VALUES (gen_random_uuid(),$1,$2,'mute','test',NULL),
+                   (gen_random_uuid(),$1,$2,'ban','test',NULL),
+                   (gen_random_uuid(),$1,$2,'ban','test',now()-interval '1 day')",
+        )
+        .bind(user)
+        .bind(wiki)
+        .execute(&db)
+        .await?;
+        let active = wiki_access(&db, user, wiki).await?;
+        assert_eq!(active.sanction, Some(Sanction::Ban));
+        assert_eq!(
+            active.overrides,
+            [(Capability::PageLock, true), (Capability::PageEdit, false)]
+        );
+        for (u, w) in [(user, second), (other, wiki)] {
+            let isolated = wiki_access(&db, u, w).await?;
+            assert_eq!(isolated.membership, None);
+            assert_eq!(isolated.sanction, None);
+            assert!(isolated.overrides.is_empty());
+        }
+        sqlx::query(
+            "UPDATE sanctions SET lifted_at = now() WHERE kind = 'ban' AND expires_at IS NULL",
+        )
+        .execute(&db)
+        .await?;
+        assert_eq!(
+            wiki_access(&db, user, wiki).await?.sanction,
+            Some(Sanction::Mute)
+        );
+        Ok(())
+    }
 
     #[test]
     fn overrides_and_sanctions_sit_on_top_of_the_role() {
