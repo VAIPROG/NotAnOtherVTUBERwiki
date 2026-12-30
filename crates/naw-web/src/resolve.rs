@@ -376,6 +376,23 @@ impl Ctx {
     }
 }
 
+// Move the selected settings into the request and release every other
+// wiki before awaiting permissions or header counters.
+fn select_wiki(
+    wikis: Vec<WikiRef>,
+    host: Option<&str>,
+    known: &dyn Fn(&str) -> bool,
+) -> Option<(WikiRef, Option<String>)> {
+    let (id, locale) = match language_subdomain(host, &wikis, known) {
+        Some((wiki, locale)) => (wiki.id, Some(locale)),
+        None => (resolve_wiki(host, &wikis)?.id, None),
+    };
+    wikis
+        .into_iter()
+        .find(|wiki| wiki.id == id)
+        .map(|wiki| (wiki, locale))
+}
+
 /// Resolves the wiki from the Host header and the actor from the session.
 /// `None` when no wiki matches.
 pub async fn context(
@@ -386,15 +403,9 @@ pub async fn context(
     let wikis = load_wikis(&state.db).await?;
     let skin_now = state.skin.current();
     let known = |code: &str| skin_now.messages.has(code);
-    // Before `resolve_wiki`, whose default fallback would swallow it.
-    let (wiki, host_locale) = match language_subdomain(request_host(headers), &wikis, &known) {
-        Some((wiki, locale)) => (wiki, Some(locale)),
-        None => match resolve_wiki(request_host(headers), &wikis) {
-            Some(wiki) => (wiki, None),
-            None => return Ok(None),
-        },
+    let Some((wiki, host_locale)) = select_wiki(wikis, request_host(headers), &known) else {
+        return Ok(None);
     };
-    let wiki = wiki.clone();
     let actor = crate::perm::resolve(&state.db, wiki.id, &wiki.settings, user).await?;
     let skin = state.skin.current();
     let disabled = disabled_languages(&wiki.settings);
@@ -482,6 +493,16 @@ pub async fn required(
         .ok_or_else(crate::errors::not_found))
 }
 
+// The host is already lowercased. Keep Unicode matching for configured
+// international domains while avoiding temporary strings for ASCII DNS.
+fn domain_matches(domain: &str, host: &str) -> bool {
+    if domain.is_ascii() {
+        domain.eq_ignore_ascii_case(host)
+    } else {
+        domain.to_lowercase() == host
+    }
+}
+
 /// `ru.wiki.example` for a wiki on `wiki.example`, when `ru` is an installed
 /// language. Never falls back to the default wiki.
 pub fn language_subdomain<'a>(
@@ -495,15 +516,16 @@ pub fn language_subdomain<'a>(
         return None;
     }
     // A wiki that really lives on `ru.example` keeps it.
-    if wikis
-        .iter()
-        .any(|w| w.domain.as_deref().map(str::to_lowercase).as_deref() == Some(host.as_str()))
-    {
+    if wikis.iter().any(|w| {
+        w.domain
+            .as_deref()
+            .is_some_and(|d| domain_matches(d, host.as_str()))
+    }) {
         return None;
     }
     wikis
         .iter()
-        .find(|w| w.domain.as_deref().map(str::to_lowercase).as_deref() == Some(rest))
+        .find(|w| w.domain.as_deref().is_some_and(|d| domain_matches(d, rest)))
         .map(|w| (w, label.to_string()))
 }
 
@@ -520,7 +542,7 @@ pub fn resolve_wiki<'a>(host: Option<&str>, wikis: &'a [WikiRef]) -> Option<&'a 
     if let Some(name) = bare.as_deref() {
         if let Some(hit) = wikis
             .iter()
-            .find(|w| w.domain.as_deref().map(|d| d.to_lowercase()) == Some(name.to_string()))
+            .find(|w| w.domain.as_deref().is_some_and(|d| domain_matches(d, name)))
         {
             return Some(hit);
         }
@@ -531,7 +553,7 @@ pub fn resolve_wiki<'a>(host: Option<&str>, wikis: &'a [WikiRef]) -> Option<&'a 
                 .map(|arr| {
                     arr.iter()
                         .filter_map(|v| v.as_str())
-                        .any(|a| a.to_lowercase() == name)
+                        .any(|a| domain_matches(a, name))
                 })
                 .unwrap_or(false)
         }) {
@@ -608,6 +630,21 @@ mod tests {
         );
         assert!(language_subdomain(Some("www.filian.wiki"), &list, &known).is_none());
         assert!(language_subdomain(Some("ru.example.test"), &list, &known).is_none());
+    }
+
+    #[test]
+    fn selected_settings_move_with_the_matching_wiki() {
+        let mut chosen = wiki("chosen", Some("Wiki.test"), false);
+        chosen.settings = json!({"aliases":["ВИКИ.рф"], "title":"Chosen"});
+        let list = vec![wiki("fallback", None, true), chosen];
+        let known = |code: &str| code == "ru";
+        let (localized, locale) =
+            select_wiki(list.clone(), Some("RU.WIKI.test:443"), &known).expect("localized");
+        assert_eq!(locale.as_deref(), Some("ru"));
+        assert_eq!(localized.settings["title"], "Chosen");
+        let (alias, locale) = select_wiki(list, Some("вики.рф"), &known).expect("alias");
+        assert_eq!(alias.id, localized.id);
+        assert_eq!(locale, None);
     }
 
     #[test]
