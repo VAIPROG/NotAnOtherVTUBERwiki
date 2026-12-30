@@ -16,7 +16,7 @@
 //! pause between repeats and a message when the problem clears. A process
 //! that is down cannot report itself; that needs a check from outside.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -297,17 +297,16 @@ pub(crate) fn server_error(request_id: &str, method: &str, path: &str, status: u
     if let Ok(mut pending) = PENDING_ERRORS.lock()
         && pending.len() < 500
     {
-        {
-            pending.push(ErrorEvent {
-                source: "response",
-                fingerprint: format!("{status} {}", group(method, path)),
-                message: format!("{status} on {method} {}", group(method, path)),
-                request_id: Some(request_id.to_string()),
-                method: Some(method.to_string()),
-                path: Some(path.chars().take(300).collect()),
-                status: Some(i32::from(status)),
-            });
-        }
+        let route = group(method, path);
+        pending.push(ErrorEvent {
+            source: "response",
+            fingerprint: format!("{status} {route}"),
+            message: format!("{status} on {method} {route}"),
+            request_id: Some(request_id.to_owned()),
+            method: Some(method.to_owned()),
+            path: Some(path.chars().take(300).collect()),
+            status: Some(i32::from(status)),
+        });
     }
 }
 
@@ -319,6 +318,25 @@ struct ErrorEvent {
     method: Option<String>,
     path: Option<String>,
     status: Option<i32>,
+}
+
+impl ErrorEvent {
+    fn sanitize(&mut self) {
+        for value in [
+            Some(&mut self.fingerprint),
+            Some(&mut self.message),
+            self.request_id.as_mut(),
+            self.method.as_mut(),
+            self.path.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if value.contains('\0') {
+                *value = value.replace('\0', "�");
+            }
+        }
+    }
 }
 
 static PENDING_ERRORS: Mutex<Vec<ErrorEvent>> = Mutex::new(Vec::new());
@@ -359,6 +377,12 @@ pub(crate) async fn flush(state: &AppState) {
             tracing::warn!(error = %err, "could not write a metrics minute");
         }
     }
+    // The dashboard and the periodic task can flush at the same time.
+    // A second caller leaves new events queued for the next pass.
+    static WRITING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_writer) = WRITING.try_lock() else {
+        return;
+    };
     let mut events: Vec<ErrorEvent> = PENDING_ERRORS
         .lock()
         .map(|mut p| std::mem::take(&mut *p))
@@ -384,41 +408,68 @@ pub(crate) async fn flush(state: &AppState) {
             status: None,
         });
     }
-    let mut new_problems = Vec::new();
-    for event in events {
-        let seen_before = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM error_events
-                 WHERE fingerprint = $1 AND at > now() - interval '24 hours') AS "seen!""#,
-            event.fingerprint
-        )
-        .fetch_one(&state.db)
-        .await
-        .unwrap_or(true);
-        let stored = sqlx::query!(
-            "INSERT INTO error_events (id, source, fingerprint, message, request_id, method, path, status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-            Uuid::new_v4(),
-            event.source,
-            event.fingerprint,
-            event.message,
-            event.request_id,
-            event.method,
-            event.path,
-            event.status
-        )
-        .execute(&state.db)
-        .await;
-        if let Err(err) = stored {
-            tracing::warn!(error = %err, "could not store an error event");
-            continue;
-        }
-        if !seen_before && event.source == "log" {
-            new_problems.push(event.message);
+    // PostgreSQL text rejects NUL. One malformed log must not lose the batch.
+    for event in &mut events {
+        event.sanitize();
+    }
+    match store_errors(&state.db, &events).await {
+        Ok(problems) if !problems.is_empty() => crate::alerts::new_errors(state, problems),
+        Ok(_) => {}
+        Err(err) => {
+            tracing::warn!(error = %err, count = events.len(), "could not store error batch")
         }
     }
-    if !new_problems.is_empty() {
-        crate::alerts::new_errors(state, new_problems);
+}
+
+/// PostgreSQL reads the table as it was before the data-modifying CTE.
+/// RETURNING contains the entire new batch, including repeated occurrences.
+async fn store_errors(
+    db: &sqlx::PgPool,
+    events: &[ErrorEvent],
+) -> Result<Vec<String>, sqlx::Error> {
+    if events.is_empty() {
+        return Ok(Vec::new());
     }
+    let ids: Vec<_> = events.iter().map(|_| Uuid::new_v4()).collect();
+    let sources: Vec<_> = events.iter().map(|e| e.source).collect();
+    let fingerprints: Vec<_> = events.iter().map(|e| e.fingerprint.as_str()).collect();
+    let messages: Vec<_> = events.iter().map(|e| e.message.as_str()).collect();
+    let requests: Vec<_> = events.iter().map(|e| e.request_id.as_deref()).collect();
+    let methods: Vec<_> = events.iter().map(|e| e.method.as_deref()).collect();
+    let paths: Vec<_> = events.iter().map(|e| e.path.as_deref()).collect();
+    let statuses: Vec<_> = events.iter().map(|e| e.status).collect();
+    let mut fresh: HashSet<String> = sqlx::query_scalar!(
+        r#"WITH stored AS (
+               INSERT INTO error_events (id, source, fingerprint, message, request_id, method, path, status)
+               SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[],
+                                    $5::text[], $6::text[], $7::text[], $8::int[])
+               RETURNING source, fingerprint
+           )
+           SELECT DISTINCT s.fingerprint AS "fingerprint!"
+           FROM stored s
+           WHERE s.source = 'log' AND NOT EXISTS (
+               SELECT 1 FROM error_events old
+               WHERE old.fingerprint = s.fingerprint AND old.at > now() - interval '24 hours'
+           )"#,
+        &ids,
+        &sources as _,
+        &fingerprints as _,
+        &messages as _,
+        &requests as _,
+        &methods as _,
+        &paths as _,
+        &statuses as _
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect();
+    // Preserve capture order and report the first example per new group.
+    Ok(events
+        .iter()
+        .filter(|e| e.source == "log" && fresh.remove(&e.fingerprint))
+        .map(|e| e.message.clone())
+        .collect())
 }
 
 async fn write_minute(db: &sqlx::PgPool, minute: &Finished) -> Result<(), sqlx::Error> {
@@ -615,6 +666,66 @@ mod tests {
         assert_eq!(group("GET", "/admin/monitoring"), "admin");
         assert_eq!(group("POST", "/password/forgot"), "account");
         assert_eq!(group("POST", "/filian/watch"), "action");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn batch_keeps_occurrences_and_alerts_once_per_new_log(db: sqlx::PgPool) {
+        let log = |key: &str, message: &str| ErrorEvent {
+            source: "log",
+            fingerprint: key.to_owned(),
+            message: message.to_owned(),
+            request_id: None,
+            method: None,
+            path: None,
+            status: None,
+        };
+        let mut batch = [
+            log("pool", "timeout 1"),
+            log("pool", "time\0out 2"),
+            ErrorEvent {
+                source: "response",
+                request_id: Some("req-1".into()),
+                method: Some("GET".into()),
+                path: Some("/test".into()),
+                status: Some(500),
+                ..log("500 page", "500 on GET page")
+            },
+            log("cache", "unreachable"),
+        ];
+        batch[1].sanitize();
+        assert_eq!(batch[1].message, "time�out 2");
+        assert!(
+            store_errors(&db, &[])
+                .await
+                .expect("error batch test")
+                .is_empty()
+        );
+        assert_eq!(
+            store_errors(&db, &batch).await.expect("error batch test"),
+            ["timeout 1", "unreachable"]
+        );
+        assert!(
+            store_errors(&db, &batch)
+                .await
+                .expect("error batch test")
+                .is_empty()
+        );
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM error_events")
+            .fetch_one(&db)
+            .await
+            .expect("error batch test");
+        assert_eq!(count, 8);
+        let changed = sqlx::query(
+            "UPDATE error_events SET at = now() - interval '25 hours' WHERE fingerprint = 'pool'",
+        )
+        .execute(&db)
+        .await
+        .expect("error batch test");
+        assert_eq!(changed.rows_affected(), 4);
+        assert_eq!(
+            store_errors(&db, &batch).await.expect("error batch test"),
+            ["timeout 1"]
+        );
     }
 
     #[test]
