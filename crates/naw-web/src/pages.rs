@@ -483,7 +483,7 @@ pub(crate) async fn cached_body(
     path: &str,
     body_md: &str,
 ) -> Result<(String, Option<u64>), AppError> {
-    let body = cached_body_full(state, ctx, path, body_md).await?;
+    let body = read_body(state, ctx, path, body_md, None).await?;
     Ok((body.html, body.render_ms))
 }
 
@@ -512,54 +512,62 @@ pub(crate) async fn cached_body_full(
     path: &str,
     body_md: &str,
 ) -> Result<RenderedPage, AppError> {
+    read_body(state, ctx, path, body_md, Some(Shape::of(&ctx.limits))).await
+}
+
+// Profile and landing pages only consume HTML. A full article needs its
+// categories on both cache paths, computed once from the expanded source.
+async fn read_body(
+    state: &AppState,
+    ctx: &Ctx,
+    path: &str,
+    body_md: &str,
+    categories_for: Option<Shape>,
+) -> Result<RenderedPage, AppError> {
     let wiki_id = ctx.wiki.id;
     let expanded = crate::templates::expand(state, ctx, path, body_md).await?;
-    let categories = naw_markdown::categories::of_in(&expanded.text, Shape::of(&ctx.limits));
-    // Live clocks would otherwise create one permanent row per tick.
-    let cacheable = !expanded.uses_clock;
-    let body_md = expanded.text.as_str();
-    let key = naw_markdown::content_hash(body_md);
-    if cacheable && let Some(row) = sqlx::query!(
-        "SELECT html FROM render_cache WHERE wiki_id = $1 AND content_hash = $2 AND renderer_version = $3",
-        wiki_id,
-        key,
-        naw_markdown::RENDERER_VERSION
-    )
-    .fetch_optional(&state.db)
-    .await?
-    {
-        let html = crate::emotes::expand(state, wiki_id, row.html).await?;
-        let html = crate::diagrams::expand(state, ctx, html, true).await?;
-        let html = crate::thumbs::expand(state, html).await?;
-        let html = crate::redlinks::expand(state, ctx, html).await?;
-        return Ok(RenderedPage {
-            html,
-            render_ms: None,
-            categories,
-        });
-    }
-    let rendered = render_prepared(&state.db, wiki_id, Shape::of(&ctx.limits), expanded)
-        .await?
-        .rendered;
-    if cacheable {
+    let categories = categories_for
+        .map(|shape| naw_markdown::categories::of_in(&expanded.text, shape))
+        .unwrap_or_default();
+    let key = (!expanded.uses_clock).then(|| naw_markdown::content_hash(&expanded.text));
+    let cached = if let Some(key) = &key {
         sqlx::query!(
-            "INSERT INTO render_cache (wiki_id, content_hash, renderer_version, html)
-         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+            "SELECT html FROM render_cache WHERE wiki_id = $1 AND content_hash = $2 AND renderer_version = $3",
             wiki_id,
-            rendered.content_hash,
-            naw_markdown::RENDERER_VERSION,
-            rendered.html
+            key.as_slice(),
+            naw_markdown::RENDERER_VERSION
         )
-        .execute(&state.db)
-        .await?;
-    }
-    let html = crate::emotes::expand(state, wiki_id, rendered.html).await?;
+        .fetch_optional(&state.db)
+        .await?
+    } else {
+        None
+    };
+    let (html, render_ms) = if let Some(row) = cached {
+        (row.html, None)
+    } else {
+        let (html, ms) = render_linked(&state.db, wiki_id, expanded.text).await?;
+        if let Some(key) = key {
+            sqlx::query!(
+                "INSERT INTO render_cache (wiki_id, content_hash, renderer_version, html)
+         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+                wiki_id,
+                key,
+                naw_markdown::RENDERER_VERSION,
+                html
+            )
+            .execute(&state.db)
+            .await?;
+        }
+
+        (html, Some(ms))
+    };
+    let html = crate::emotes::expand(state, wiki_id, html).await?;
     let html = crate::diagrams::expand(state, ctx, html, true).await?;
     let html = crate::thumbs::expand(state, html).await?;
     let html = crate::redlinks::expand(state, ctx, html).await?;
     Ok(RenderedPage {
         html,
-        render_ms: Some(rendered.render_ms),
+        render_ms,
         categories,
     })
 }
@@ -597,13 +605,15 @@ pub(crate) async fn render_prepared(
     expanded: crate::templates::Expanded,
 ) -> Result<Prepared, AppError> {
     let text = expanded.text;
-    let categories = naw_markdown::categories::of_in(&text, shape);
-    let mut rendered = tokio::task::spawn_blocking(move || naw_markdown::render_body(&text))
-        .await
-        .map_err(|err| {
-            tracing::error!(error = %err, "render task failed");
-            AppError::Internal
-        })?;
+    let (mut rendered, categories) = tokio::task::spawn_blocking(move || {
+        let categories = naw_markdown::categories::of_in(&text, shape);
+        (naw_markdown::render_body(&text), categories)
+    })
+    .await
+    .map_err(|err| {
+        tracing::error!(error = %err, "render task failed");
+        AppError::Internal
+    })?;
     rendered.html =
         crate::files::link_images(db, wiki_id, std::mem::take(&mut rendered.html)).await?;
     Ok(Prepared {
@@ -612,6 +622,24 @@ pub(crate) async fn render_prepared(
         modules: expanded.modules,
         categories,
     })
+}
+
+async fn render_linked(
+    db: &sqlx::PgPool,
+    wiki_id: Uuid,
+    text: String,
+) -> Result<(String, u64), AppError> {
+    let (html, ms) = tokio::task::spawn_blocking(move || {
+        let started = std::time::Instant::now();
+        let html = naw_markdown::render_html(&text);
+        (html, started.elapsed().as_millis() as u64)
+    })
+    .await
+    .map_err(|err| {
+        tracing::error!(error = %err, "render task failed");
+        AppError::Internal
+    })?;
+    Ok((crate::files::link_images(db, wiki_id, html).await?, ms))
 }
 
 /// Writes the search index for a prepared body, inside the save.

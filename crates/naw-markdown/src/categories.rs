@@ -119,11 +119,12 @@ pub struct Membership {
 fn strip_prefix(dest: &str) -> Option<&str> {
     let trimmed = dest.trim_start();
     for prefix in PREFIXES {
-        // Compared by characters: the Cyrillic prefix is not ASCII.
-        let n = prefix.chars().count();
-        let head: String = trimmed.chars().take(n).collect();
-        if head.to_lowercase() == prefix {
-            return Some(&trimmed[head.len()..]);
+        // Both prefixes end in an ASCII colon. Compare without allocating
+        // lowercase copies for every ordinary wiki link.
+        if let Some((head, rest)) = trimmed.split_at_checked(prefix.len())
+            && head.chars().flat_map(char::to_lowercase).eq(prefix.chars())
+        {
+            return Some(rest);
         }
     }
     None
@@ -174,7 +175,8 @@ pub fn of(markdown: &str) -> Vec<Membership> {
 /// levels, and its name is written the same way, levels joined by `/`.
 pub fn of_in(markdown: &str, shape: Shape) -> Vec<Membership> {
     use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
-    if !markdown.contains("[[") {
+    // Keep entity references on the parser path: they can encode a colon.
+    if !markdown.contains("[[") || !markdown.contains([':', '&']) {
         return Vec::new();
     }
     let mut found: Vec<Membership> = Vec::new();
@@ -219,6 +221,15 @@ pub fn of_in(markdown: &str, shape: Shape) -> Vec<Membership> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordinary_links_and_multilingual_category_prefixes() {
+        assert!(of("[[Alice]] and [[Боб]]").is_empty());
+        assert_eq!(strip_prefix(" КАТЕГОРИЯ:Игры"), Some("Игры"));
+        assert_eq!(strip_prefix("CaTeGoRy:Games"), Some("Games"));
+        assert_eq!(strip_prefix("Category🦀"), None);
+        assert_eq!(strip_prefix("Категория"), None);
+    }
 
     #[test]
     fn a_key_is_the_name_in_any_script() {
