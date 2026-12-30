@@ -17,6 +17,8 @@ use naw_core::error::AppError;
 use naw_core::state::AppState;
 use naw_markdown::categories::Shape;
 
+mod fragment;
+
 use crate::audit;
 use crate::auth::session::CurrentUser;
 use crate::perm::Capability;
@@ -529,37 +531,12 @@ async fn read_body(
     let categories = categories_for
         .map(|shape| naw_markdown::categories::of_in(&expanded.text, shape))
         .unwrap_or_default();
-    let key = (!expanded.uses_clock).then(|| naw_markdown::content_hash(&expanded.text));
-    let cached = if let Some(key) = &key {
-        sqlx::query!(
-            "SELECT html FROM render_cache WHERE wiki_id = $1 AND content_hash = $2 AND renderer_version = $3",
-            wiki_id,
-            key.as_slice(),
-            naw_markdown::RENDERER_VERSION
-        )
-        .fetch_optional(&state.db)
-        .await?
-    } else {
-        None
-    };
-    let (html, render_ms) = if let Some(row) = cached {
-        (row.html, None)
-    } else {
+    let (html, render_ms) = if expanded.uses_clock {
         let (html, ms) = render_linked(&state.db, wiki_id, expanded.text).await?;
-        if let Some(key) = key {
-            sqlx::query!(
-                "INSERT INTO render_cache (wiki_id, content_hash, renderer_version, html)
-         VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-                wiki_id,
-                key,
-                naw_markdown::RENDERER_VERSION,
-                html
-            )
-            .execute(&state.db)
-            .await?;
-        }
-
         (html, Some(ms))
+    } else {
+        let flight = fragment::Flight::join(wiki_id, &expanded.text);
+        flight.read(&state.db, expanded.text).await?
     };
     let html = crate::emotes::expand(state, wiki_id, html).await?;
     let html = crate::diagrams::expand(state, ctx, html, true).await?;

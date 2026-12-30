@@ -33,7 +33,15 @@ pub(crate) async fn expand(
     path: &str,
     body: &str,
 ) -> Result<Expanded, AppError> {
-    let mut expanded = expand_in(&state.db, &Wiki::of(ctx), &notes(ctx), path, body).await?;
+    let wiki = Wiki::of(ctx);
+    // Building localized diagnostics includes all YAML error translations.
+    // Ordinary articles never need them. Template pages still need their
+    // documentation view, and files and modules always pass through finish.
+    let mut expanded = if !body.contains("{{") && crate::pages::split_path(path).0 != "template" {
+        finish(&state.db, &wiki, body.to_owned(), Vec::new(), false).await?
+    } else {
+        expand_in(&state.db, &wiki, &notes(ctx), path, body).await?
+    };
     // Modules run after templates, so a template may call one too.
     expanded.text = crate::modules::expand(state, ctx, path, expanded.text).await?;
     Ok(expanded)
