@@ -97,6 +97,27 @@ html[data-theme="dark"] .content mark.mark-red { background: #7c2440; color: #ff
 html[data-theme="dark"] .content mark.mark-pink { background: #8a2a5c; color: #ffe6f3; }
 html[data-theme="dark"] .content mark.mark-violet { background: #53308f; color: #ece4ff; }
 html[data-theme="dark"] .content mark.mark-gray { background: #4a2d55; color: #f0e2f0; }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="auto"] .content mark.mark-red { background: #7c2440; color: #ffe3ec; }
+  html[data-theme="auto"] .content mark.mark-pink { background: #8a2a5c; color: #ffe6f3; }
+  html[data-theme="auto"] .content mark.mark-violet { background: #53308f; color: #ece4ff; }
+  html[data-theme="auto"] .content mark.mark-gray { background: #4a2d55; color: #f0e2f0; }
+}
+
+/* Match the gallery to the article's pullquote and the plum surfaces. */
+dialog#formats {
+  --fmt-paper: color-mix(in srgb, var(--accent-2) 5%, var(--surface-sunken));
+}
+dialog#formats::backdrop { background: rgb(18 5 32 / 58%); }
+dialog#formats .fmt-pull {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: .5rem;
+  color: var(--ink);
+  font-family: inherit;
+  font-style: normal;
+  font-size: 1.1rem;
+}
+
 
 /* The landing wears the banner: its panel colour and glow behind Filian. */
 .landing-hero { background: #7c57a5; border-color: #4c367d; color: #ffffff; }
