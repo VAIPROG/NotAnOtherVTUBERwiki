@@ -40,6 +40,7 @@
     <a class="button-preview" href="{{ url }}"{% if kind == "document" %} download{% endif %}>
       {%- if kind == "document" %}{{ t("file.download") }}{% else %}{{ t("file.open_original") }}{% endif -%}
     </a>
+    <a href="#file-uses">{{ t("file.used_on") }} ({{ use_count }})</a>
     <span class="muted-cell">{{ size }}{% if width and height %} · {{ t("file.dimensions_value", w=width, h=height) }}{% endif %}</span>
   </figcaption>
 </figure>
@@ -86,9 +87,14 @@
 </section>
 
 <section class="file-uses" aria-labelledby="file-uses">
-  <h2 id="file-uses">{{ t("file.used_on") }}</h2>
+  <h2 id="file-uses">{{ t("file.used_on") }} ({{ use_count }})</h2>
   {% if uses %}
-  <ul class="template-uses">{% for u in uses %}<li><a href="{{ u.href }}">{{ u.title }}</a></li>{% endfor %}</ul>
+  <ul class="template-uses">
+    {% for u in uses %}
+    <li><a href="{{ u.href }}">{{ u.title }}</a>{% if u.locale %} <small class="muted-cell">{{ u.locale|upper }}</small>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if use_count > uses|length %}<p class="field-note">{{ t("file.shown", count=uses|length) }}</p>{% endif %}
   {% else %}
   <p class="muted-cell">{{ t("file.unused") }}</p>
   {% endif %}

@@ -408,26 +408,34 @@ pub(crate) async fn page(
     };
     // A page saved before the newest version recorded an older one.
     let uses = sqlx::query!(
-        r#"SELECT DISTINCT p.title, p.slug, p.namespace::text AS "namespace!"
-           FROM file_uses f JOIN pages p ON p.id = f.page_id
-           WHERE f.wiki_id = $1 AND p.deleted_at IS NULL
-             AND f.storage_key IN (SELECT v.storage_key FROM media_versions v WHERE v.media_id = $2)
-           ORDER BY p.title LIMIT $3"#,
+        r#"SELECT p.title, p.slug, p.locale, p.namespace::text AS "namespace!",
+                  count(*) OVER () AS "total!"
+           FROM pages p
+           WHERE p.wiki_id = $1 AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL
+             AND p.id IN (SELECT f.page_id FROM file_uses f
+                          JOIN media_versions v ON v.storage_key = f.storage_key
+                          WHERE f.wiki_id = $1 AND v.media_id = $2)
+           ORDER BY (p.namespace = 'main') DESC, p.title, p.locale, p.id LIMIT $3"#,
         ctx.wiki.id,
         file.id,
         ctx.limits.file_uses_shown
     )
     .fetch_all(&state.db)
-    .await?
-    .into_iter()
-    .map(|row| {
-        let href = match crate::pages::path_of(&row.namespace, &row.slug) {
-            Some(path) => ctx.link(&format!("/{path}")),
-            None => format!("/user/{}", row.slug),
-        };
-        minijinja::context! { title => row.title, href => href }
-    })
-    .collect::<Vec<_>>();
+    .await?;
+    let use_count = uses.first().map_or(0, |row| row.total);
+    let uses = uses
+        .into_iter()
+        .map(|row| {
+            let href = match crate::pages::path_of(&row.namespace, &row.slug) {
+                Some(path) => ctx.link_for(
+                    row.locale.as_deref().unwrap_or(&ctx.wiki.default_locale),
+                    &format!("/{path}"),
+                ),
+                None => format!("/user/{}", row.slug),
+            };
+            minijinja::context! { title => row.title, href => href, locale => row.locale }
+        })
+        .collect::<Vec<_>>();
 
     let url = crate::media::url_for_key(&file.storage_key);
     let alt: String = name
@@ -476,6 +484,7 @@ pub(crate) async fn page(
                 may_edit => may_edit,
                 add_description => ctx.link(&format!("/new?slug={path}")),
                 uses => uses,
+                use_count => use_count,
                 versions => versions,
                 may_replace => may_replace,
                 may_hide => moderator,

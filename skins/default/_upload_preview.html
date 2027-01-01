@@ -2,6 +2,21 @@
   <summary>{{ t("media.preview") }}</summary>
   <div class="upload-stage"></div>
   <span class="field-note" role="status" data-error="{{ t('media.preview_error') }}"></span>
+  <div class="crop-actions" hidden>
+    <button type="button" class="button-preview" data-crop>{{ t("media.crop") }}</button>
+    <button type="button" class="button-preview" data-restore hidden>{{ t("media.restore_crop") }}</button>
+  </div>
+  <div class="crop-editor" hidden>
+    <canvas tabindex="0" aria-label="{{ t('media.crop_hint') }}"></canvas>
+    <p class="field-note">{{ t("media.crop_hint") }}</p>
+    <div class="crop-actions">
+      <button type="button" class="button-preview" data-turn>{{ t("media.rotate") }}</button>
+      <button type="button" class="button-preview" data-square>{{ t("media.square") }}</button>
+      <button type="button" class="button-preview" data-reset>{{ t("media.reset_crop") }}</button>
+      <button type="button" class="button-preview" data-cancel>{{ t("media.cancel_crop") }}</button>
+      <button type="button" class="button-save" data-apply data-error="{{ t('media.crop_error') }}">{{ t("media.apply_crop") }}</button>
+    </div>
+  </div>
 </details>
 <script nonce="{{ csp_nonce() }}">
 (function () {
@@ -10,7 +25,159 @@
   var input = form.querySelector('input[type="file"]');
   var stage = box.querySelector(".upload-stage"), status = box.querySelector('[role="status"]');
   var file, url;
+  var controls = box.querySelector(".crop-actions"), editor = box.querySelector(".crop-editor");
+  var canvas = editor.querySelector("canvas"), apply = editor.querySelector("[data-apply]");
+  var restore = controls.querySelector("[data-restore]"), submit;
+  var original, image, angle, width, height, rect, start, updating, generation = 0;
+
+  // Leave animations intact. APNG declares acTL before its first IDAT.
+  async function editable(source) {
+    if (source.type === "image/jpeg") return true;
+    if (!/^image\/(png|webp)$/.test(source.type)) return false;
+    var bytes = new DataView(await source.slice(0, 65536).arrayBuffer());
+    if (source.type === "image/webp") return bytes.byteLength >= 21 && !(bytes.getUint8(20) & 2 && bytes.getUint32(12) === 0x56503858);
+    for (var i = 8; i + 8 <= bytes.byteLength; i += 12 + bytes.getUint32(i)) {
+      var chunk = bytes.getUint32(i + 4);
+      if (chunk === 0x6163544c) return false;
+      if (chunk === 0x49444154) return true;
+    }
+    return false;
+  }
+  function stopEditing() {
+    generation++;
+    start = image = null;
+    editor.hidden = true;
+    stage.hidden = false;
+    apply.disabled = false;
+    if (submit) submit.disabled = false;
+  }
+  function paint(ctx) {
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate(angle * Math.PI / 2);
+    ctx.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+  }
+  function draw() {
+    var scale = Math.min(1, 1200 / Math.max(width, height));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    var ctx = canvas.getContext("2d");
+    ctx.scale(canvas.width / width, canvas.height / height);
+    ctx.save();
+    paint(ctx);
+    ctx.restore();
+    ctx.fillStyle = "rgba(0,0,0,.55)";
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.fill("evenodd");
+    ctx.lineWidth = 3 / scale;
+    ctx.strokeStyle = "white";
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    status.textContent = rect.w + " × " + rect.h + " px";
+  }
+  function reset() {
+    angle = 0;
+    width = image.naturalWidth;
+    height = image.naturalHeight;
+    rect = { x: 0, y: 0, w: width, h: height };
+    draw();
+  }
+  controls.querySelector("[data-crop]").onclick = function () {
+    image = stage.querySelector("img");
+    controls.hidden = stage.hidden = true;
+    editor.hidden = false;
+    submit = form.querySelector('[type="submit"]');
+    if (submit) submit.disabled = true;
+    reset();
+    canvas.focus();
+  };
+  editor.querySelector("[data-reset]").onclick = reset;
+  editor.querySelector("[data-cancel]").onclick = render;
+  editor.querySelector("[data-turn]").onclick = function () {
+    angle = (angle + 1) % 4;
+    rect = { x: height - rect.y - rect.h, y: rect.x, w: rect.h, h: rect.w };
+    var oldWidth = width;
+    width = height;
+    height = oldWidth;
+    draw();
+  };
+  editor.querySelector("[data-square]").onclick = function () {
+    var side = Math.min(rect.w, rect.h);
+    rect = { x: rect.x + Math.floor((rect.w - side) / 2), y: rect.y + Math.floor((rect.h - side) / 2), w: side, h: side };
+    draw();
+  };
+  function clamp(n, min, max) { return Math.max(min, Math.min(n, max)); }
+  function point(e) {
+    var bounds = canvas.getBoundingClientRect();
+    return {
+      x: clamp(Math.round((e.clientX - bounds.left) * width / bounds.width), 0, width),
+      y: clamp(Math.round((e.clientY - bounds.top) * height / bounds.height), 0, height)
+    };
+  }
+  canvas.onpointerdown = function (e) {
+    if (!e.isPrimary || e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
+    start = point(e);
+  };
+  canvas.onpointermove = function (e) {
+    if (!start || !e.isPrimary) return;
+    var end = point(e);
+    if (end.x === start.x || end.y === start.y) return;
+    rect = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
+      w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) };
+    draw();
+  };
+  canvas.onlostpointercapture = function () { start = null; };
+  canvas.onkeydown = function (e) {
+    var step = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    if (e.shiftKey) {
+      rect.w = clamp(rect.w + step[0], 1, width - rect.x);
+      rect.h = clamp(rect.h + step[1], 1, height - rect.y);
+    } else {
+      rect.x = clamp(rect.x + step[0], 0, width - rect.w);
+      rect.y = clamp(rect.y + step[1], 0, height - rect.h);
+    }
+    draw();
+  };
+  function replace(next) {
+    if (input) {
+      var transfer = new DataTransfer();
+      transfer.items.add(next);
+      input.files = transfer.files;
+      updating = true;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      updating = false;
+    }
+    select(next);
+  }
+  restore.onclick = function () { replace(original); };
+  apply.onclick = function () {
+    var token = generation;
+    apply.disabled = true;
+    function fail() {
+      status.textContent = apply.dataset.error;
+      apply.disabled = false;
+    }
+    try {
+      var output = document.createElement("canvas");
+      output.width = rect.w;
+      output.height = rect.h;
+      var ctx = output.getContext("2d");
+      ctx.translate(-rect.x, -rect.y);
+      paint(ctx);
+      output.toBlob(function (blob) {
+        if (token !== generation) return;
+        if (!blob || blob.type !== file.type) { fail(); return; }
+        replace(new File([blob], file.name, { type: blob.type }));
+      }, file.type, 0.94);
+    } catch (_) { fail(); }
+  };
+
   function clear() {
+    stopEditing();
+    controls.hidden = true;
     var player = stage.firstElementChild;
     if (player && player.pause) player.pause();
     stage.replaceChildren();
@@ -26,7 +193,14 @@
     if (kind === "image") {
       el.alt = file.name;
       el.onload = function () {
-        if (stage.contains(el)) status.textContent = el.naturalWidth + " × " + el.naturalHeight + " px";
+        if (!stage.contains(el)) return;
+        status.textContent = el.naturalWidth + " × " + el.naturalHeight + " px";
+        if (input && !window.DataTransfer) return;
+        editable(file).then(function (ok) {
+          if (!ok || !stage.contains(el)) return;
+          controls.hidden = false;
+          restore.hidden = file === original;
+        }).catch(function () { /* Keep the original if its header cannot be read. */ });
       };
     } else {
       el.controls = true;
@@ -57,11 +231,13 @@
   }
   box.addEventListener("toggle", render);
   if (input) {
-    input.addEventListener("change", function () { select(input.files[0]); });
-    select(input.files[0]);
+    input.addEventListener("change", function () { if (!updating) select(original = input.files[0]); });
+    select(original = input.files[0]);
   }
-  form.addEventListener("reset", function () { select(null); });
-  form.addEventListener("upload-preview", function (event) { select(event.detail); });
-  if (dialog) dialog.addEventListener("close", function () { select(null); });
+  form.addEventListener("reset", function () { select(original = null); });
+  form.addEventListener("upload-preview", function (event) { select(original = event.detail); });
+  if (dialog) form.addEventListener("formdata", function (event) {
+    if (file) event.formData.set("file", file);
+  });
 })();
 </script>

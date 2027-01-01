@@ -19,7 +19,7 @@
   {% if uploaded.notice %}<p>{{ uploaded.notice }}</p>{% endif %}
   <label class="visually-hidden" for="media-md-new">{{ uploaded.name }}</label>
   <input class="field-input media-md" id="media-md-new" readonly value="{{ uploaded.markdown }}" />
-  <p class="field-note">{{ t("media.copy_hint") }} <a href="{{ uploaded.page }}">{{ t("media.open_page") }}</a></p>
+  <p class="field-note">{{ t("media.copy_hint") }} <a href="{{ uploaded.page }}">{{ t("media.open_page") }}</a> · <a href="{{ uploaded.page }}#file-uses">{{ t("file.used_on") }}</a></p>
 </div>
 {% endif %}
 
@@ -57,6 +57,7 @@
     <label class="visually-hidden" for="media-md-{{ loop.index }}">{{ m.name }}</label>
     <input class="field-input media-md" id="media-md-{{ loop.index }}" readonly value="{{ m.markdown }}" />
     <span class="muted-cell">{{ m.name }} · {{ m.at }}</span>
+    <a href="{{ m.page }}#file-uses">{{ t("file.used_on") }}</a>
   </li>
   {% endfor %}
 </ul>

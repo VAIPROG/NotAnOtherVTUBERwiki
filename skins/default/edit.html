@@ -581,7 +581,9 @@
       dialog.returnValue = "";
       dialog.addEventListener("close", function () {
         area.setSelectionRange(start, end);
-        resolve(dialog.returnValue === "upload" ? new FormData(form) : null);
+        var data = dialog.returnValue === "upload" ? new FormData(form) : null;
+        form.reset();
+        resolve(data);
       }, { once: true });
       dialog.showModal();
       field.focus();
@@ -620,7 +622,7 @@
       }
       var data = await askDetails(file.name, file);
       if (!data) return null;
-      data.append("file", file);
+      if (!data.has("file")) data.append("file", file);
       say(imageFile.dataset.uploading.replace("{name}", file.name), true);
       return fetch("/media/upload", { method: "POST", headers: { "Accept": "application/json" }, body: data })
         .then(function (res) {

@@ -23,7 +23,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.1-rc.2"
+version = "0.9.1-rc.3"
 edition = "2024"
 rust-version = "1.98.0"
 authors = ["VAI_PROG (Vadim) <vadim@vai-rice.space>"]
