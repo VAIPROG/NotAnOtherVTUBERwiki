@@ -24,12 +24,28 @@ WRITE PATH (async)                READ PATH (synchronous, Rust only)
       |                                  |
   render job on a queue             render_cache lookup by content hash
       |                                  |
-  Markdown pipeline (Rust)          HTML, ETag, Brotli, done
+  Markdown pipeline (Rust)          HTML, ETag, optional gzip
       |
   component SSR (Bun worker)
       |
   sanitize, cache, done
 ```
+
+For guests reading articles, the home page, categories and file descriptions, `naw-web` can gzip the finished HTML before it crosses
+the link to a reverse proxy. Forward the client's `Accept-Encoding` header
+unchanged. Level 1 of libdeflate is used for 1 to 512 KiB documents
+only when gzip is acceptable and saves bytes. Larger documents can still be
+compressed at the edge. The ETag ignores the per-request CSP nonce and is
+weak across encodings. A matching validator skips compression entirely.
+Keep these responses private and respect `Vary: Accept-Encoding`.
+
+On each skin load the engine keeps smaller Brotli (quality 11) and gzip
+variants of text assets in memory. A request selects a cached variant by
+`Accept-Encoding` weight, preferring Brotli on ties. A matching `?v=` hash
+allows a year of immutable caching. Other asset URLs expire after five minutes.
+The weak ETag validates the decoded bytes. For compressed guest HTML,
+`Server-Timing: gzip;dur=1.234` reports milliseconds spent on gzip alone.
+The proxy should preserve the content coding and skip recompression.
 
 The consequences are the whole point of the project:
 

@@ -31,6 +31,7 @@ argon2.workspace = true
 unicode-segmentation.workspace = true
 imagesize.workspace = true
 sha2.workspace = true
+libdeflater.workspace = true
 hmac.workspace = true
 sha1.workspace = true
 qrcode.workspace = true

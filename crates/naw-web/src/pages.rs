@@ -17,6 +17,7 @@ use naw_core::error::AppError;
 use naw_core::state::AppState;
 use naw_markdown::categories::Shape;
 
+mod compression;
 mod fragment;
 
 use crate::audit;
@@ -685,32 +686,67 @@ pub(crate) async fn after_save(state: &AppState, ctx: &Ctx, page_id: Uuid, prepa
 /// Serves a document with an ETag of the finished HTML and handles
 /// If-None-Match. `private`, since the document can carry a username.
 pub(crate) fn html_response(html: String, headers: &HeaderMap) -> Response {
+    document_response(html, headers, false)
+}
+
+/// Only guest reader pages opt in. Keep forms and signed-in documents
+/// out of the compressor, even if the browser advertises gzip.
+pub(crate) fn reader_response(ctx: &Ctx, html: String, headers: &HeaderMap) -> Response {
+    document_response(html, headers, !ctx.actor.is_signed_in())
+}
+
+fn matches_etag(headers: &HeaderMap, tag: &str) -> bool {
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|h| h.to_str().ok())
+        .flat_map(|h| h.split(','))
+        .map(str::trim)
+        .any(|v| v == "*" || v.strip_prefix("W/").unwrap_or(v) == tag)
+}
+
+fn document_response(html: String, headers: &HeaderMap, guest_page: bool) -> Response {
     use sha2::{Digest, Sha256};
-    // The nonce differs per response, so it stays out of the hash; a 304 then
-    // goes out without a new policy (see csp.rs).
+    // The nonce differs per response. Hash the slices around it without
+    // allocating another full document. A 304 retains the cached CSP.
     let nonce = naw_core::csp::current();
-    let digest = if nonce.is_empty() {
-        Sha256::digest(html.as_bytes())
+    let mut hash = Sha256::new();
+    if nonce.is_empty() {
+        hash.update(html.as_bytes());
     } else {
-        Sha256::digest(html.replace(&nonce, "").as_bytes())
+        for part in html.split(nonce.as_str()) {
+            hash.update(part.as_bytes());
+        }
+    }
+    // The nonce and content coding can differ for equivalent documents.
+    let tag = format!(r#""{}""#, hex::encode(hash.finalize()));
+    let fresh = matches_etag(headers, &tag);
+    let started = std::time::Instant::now();
+    let mut response = if fresh {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else if guest_page && let Some(bytes) = compression::gzip(&html, headers) {
+        let ms = started.elapsed().as_secs_f64() * 1000.0;
+        let mut response = ([HTML, (header::CONTENT_ENCODING, "gzip")], bytes).into_response();
+        if let Ok(timing) = header::HeaderValue::from_str(&format!("gzip;dur={ms:.3}")) {
+            response.headers_mut().append("server-timing", timing);
+        }
+        response
+    } else {
+        ([HTML], html).into_response()
     };
-    let etag = format!("\"{}\"", hex::encode(digest));
-    let fresh = headers
-        .get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        == Some(etag.as_str());
-    let mut response = ([HTML], html).into_response();
-    if let Ok(value) = axum::http::HeaderValue::from_str(&etag) {
+    if guest_page {
+        response.headers_mut().append(
+            header::VARY,
+            header::HeaderValue::from_static("Accept-Encoding"),
+        );
+    }
+    if let Ok(value) = header::HeaderValue::from_str(&format!("W/{tag}")) {
         response.headers_mut().insert(header::ETAG, value);
     }
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("private, must-revalidate"),
     );
-    if fresh {
-        *response.status_mut() = StatusCode::NOT_MODIFIED;
-        *response.body_mut() = Body::empty();
-    }
     response
 }
 
@@ -1259,7 +1295,7 @@ pub async fn page(
         },
     )?;
     let html = crate::modules::fill_skin(&state, &ctx, &format!("/{slug}"), html).await?;
-    Ok(html_response(html, &headers))
+    Ok(reader_response(&ctx, html, &headers))
 }
 
 // ---------------------------------------------------------------------------
@@ -2575,7 +2611,7 @@ pub struct AssetQuery {
 }
 
 /// GET /skin/a/{folder}/{file}: a stylesheet, script or font the skin ships
-/// (see `naw_core::assets`). Served from memory, gzipped when the browser
+/// (see `naw_core::assets`). Served from memory, precompressed when the browser
 /// takes it, and cached for a year when the address carries its hash.
 pub async fn skin_asset_file(
     State(state): State<AppState>,
@@ -2588,39 +2624,68 @@ pub async fn skin_asset_file(
         return Ok(crate::errors::not_found());
     };
     let immutable = query.v.as_deref() == Some(asset.hash.as_str());
+    Ok(asset_response(asset, immutable, &headers))
+}
+
+fn asset_response(
+    asset: &naw_core::assets::Asset,
+    immutable: bool,
+    headers: &HeaderMap,
+) -> Response {
+    use compression::Coding;
     let cache = if immutable {
         "public, max-age=31536000, immutable"
     } else {
         "public, max-age=300"
     };
-    let gzip_ok = headers
-        .get(header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|e| e.trim().starts_with("gzip")));
-    let (body, encoded) = match (&asset.gzip, gzip_ok) {
-        (Some(packed), true) => (packed.clone(), true),
-        _ => (asset.bytes.clone(), false),
+    let (body, encoding) =
+        match compression::negotiate(headers, asset.brotli.is_some(), asset.gzip.is_some()) {
+            Some(Coding::Brotli) => (asset.brotli.as_ref().expect("available"), Some("br")),
+            Some(Coding::Gzip) => (asset.gzip.as_ref().expect("available"), Some("gzip")),
+            Some(Coding::Identity) => (&asset.bytes, None),
+            None => {
+                return (
+                    StatusCode::NOT_ACCEPTABLE,
+                    [(header::VARY, "Accept-Encoding")],
+                )
+                    .into_response();
+            }
+        };
+    // All three variants share the same decoded content and weak validator.
+    let tag = format!(r#""{}""#, asset.hash);
+    let mut response = if matches_etag(headers, &tag) {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        let mut response =
+            ([(header::CONTENT_TYPE, asset.content_type)], body.clone()).into_response();
+        response
+            .headers_mut()
+            .insert(header::CONTENT_LENGTH, body.len().into());
+        if let Some(value) = encoding {
+            response.headers_mut().insert(
+                header::CONTENT_ENCODING,
+                header::HeaderValue::from_static(value),
+            );
+        }
+        response
     };
-    let mut response = (
-        [
-            (header::CONTENT_TYPE, asset.content_type),
-            (header::CACHE_CONTROL, cache),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::VARY, "Accept-Encoding"),
-        ],
-        body,
-    )
-        .into_response();
-    if encoded {
-        response.headers_mut().insert(
-            header::CONTENT_ENCODING,
-            header::HeaderValue::from_static("gzip"),
-        );
+    let out = response.headers_mut();
+    out.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static(cache),
+    );
+    out.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
+    out.insert(
+        header::VARY,
+        header::HeaderValue::from_static("Accept-Encoding"),
+    );
+    if let Ok(etag) = header::HeaderValue::from_str(&format!("W/{tag}")) {
+        out.insert(header::ETAG, etag);
     }
-    if let Ok(etag) = header::HeaderValue::from_str(&format!("\"{}\"", asset.hash)) {
-        response.headers_mut().insert(header::ETAG, etag);
-    }
-    Ok(response)
+    response
 }
 
 /// GET /skin/{file}: pictures a skin ships in `{skin_dir}/static/`, such as

@@ -23,7 +23,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.9.1-rc.1"
 edition = "2024"
 rust-version = "1.98.0"
 authors = ["VAI_PROG (Vadim) <vadim@vai-rice.space>"]
@@ -101,6 +101,8 @@ minijinja = "2.24.0"
 # second dependency tree and the history view diffs by line.
 similar = { version = "3.2.0", default-features = false, features = ["std", "text"] }
 sha2 = "0.10"
+libdeflater = "1.27.1"
+brotli = "8"
 # Two-factor codes (TOTP, RFC 6238) are an HMAC-SHA1, as authenticator apps
 # expect, and the setup page shows the key as a QR code drawn as SVG.
 hmac = "0.13"
@@ -135,4 +137,8 @@ naw-web = { path = "crates/naw-web" }
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# Level 11 runs only on skin load. Keep development reloads responsive.
+[profile.dev.package.brotli]
 opt-level = 3

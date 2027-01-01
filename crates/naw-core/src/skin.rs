@@ -114,7 +114,14 @@ impl Skin {
                 if now == self.current().fingerprint || failed_at == Some(now) {
                     continue;
                 }
-                match self.reload(false) {
+                let skin = Arc::clone(&self);
+                let result = tokio::task::spawn_blocking(move || skin.reload(false)).await;
+                let Ok(outcome) = result else {
+                    tracing::error!("skin reload task failed");
+                    failed_at = Some(now);
+                    continue;
+                };
+                match outcome {
                     Ok(Outcome::Reloaded) => {
                         failed_at = None;
                         let loaded = self.current();

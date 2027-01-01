@@ -1998,7 +1998,10 @@ pub async fn reload(
     if !ctx.actor.can(Capability::WikiSettings) {
         return Ok((StatusCode::FORBIDDEN, "not allowed").into_response());
     }
-    let outcome = state.skin.reload(true);
+    let skin = state.skin.clone();
+    let outcome = tokio::task::spawn_blocking(move || skin.reload(true))
+        .await
+        .map_err(|_| AppError::Internal)?;
     audit::record_or_log(
         &state.db,
         audit::Entry {

@@ -489,7 +489,7 @@ pub(crate) async fn page(
             }
         })
         .map_err(pages::template_error)?;
-    Ok(pages::html_response(html, headers))
+    Ok(pages::reader_response(ctx, html, headers))
 }
 
 #[cfg(test)]

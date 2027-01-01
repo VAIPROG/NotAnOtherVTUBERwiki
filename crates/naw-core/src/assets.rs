@@ -6,7 +6,7 @@
 //! file gets a short SHA-256, so a page can link `?v=<hash>` and the file
 //! can be cached for a year: a new version is a new address.
 //!
-//! Text files are gzipped once at load, so a script reaches the browser
+//! Text files are compressed with gzip and Brotli once at load, so a script reaches the browser
 //! compressed even where no proxy in front compresses it.
 
 use std::collections::BTreeMap;
@@ -30,6 +30,7 @@ pub struct Asset {
     pub bytes: Bytes,
     /// The same bytes gzipped, when that is smaller.
     pub gzip: Option<Bytes>,
+    pub brotli: Option<Bytes>,
     /// The first 12 hex characters of its SHA-256.
     pub hash: String,
     pub content_type: &'static str,
@@ -98,12 +99,17 @@ impl Assets {
                     };
                     total += bytes.len() as u64;
                     let hash = hex::encode(Sha256::digest(&bytes))[..12].to_string();
-                    let gzip = compressible(content_type).then(|| gzip(&bytes)).flatten();
+                    let (gzip, brotli) = if compressible(content_type) {
+                        (gzip(&bytes), brotli_bytes(&bytes))
+                    } else {
+                        (None, None)
+                    };
                     files.insert(
                         format!("{folder}/{name}"),
                         Asset {
                             bytes: Bytes::from(bytes),
                             gzip,
+                            brotli,
                             hash,
                             content_type,
                         },
@@ -145,6 +151,18 @@ fn compressible(content_type: &str) -> bool {
         || content_type == "image/svg+xml"
 }
 
+fn brotli_bytes(mut bytes: &[u8]) -> Option<Bytes> {
+    let len = bytes.len();
+    let params = brotli::enc::BrotliEncoderParams {
+        quality: 11,
+        size_hint: len,
+        ..Default::default()
+    };
+    let mut packed = Vec::new();
+    brotli::BrotliCompress(&mut bytes, &mut packed, &params).ok()?;
+    (packed.len() < len).then(|| Bytes::from(packed))
+}
+
 fn gzip(bytes: &[u8]) -> Option<Bytes> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
     encoder.write_all(bytes).ok()?;
@@ -174,7 +192,7 @@ mod tests {
         let assets = Assets::load(path, path);
         let photo = assets.get("banners/search.jpg").expect("banner");
         assert_eq!(photo.content_type, "image/jpeg");
-        assert!(photo.gzip.is_none());
+        assert!(photo.gzip.is_none() && photo.brotli.is_none());
         assert_eq!(
             assets.url("banners/search.jpg"),
             Some(format!("/skin/a/banners/search.jpg?v={}", photo.hash))
@@ -205,6 +223,11 @@ mod tests {
             js.gzip.as_ref().is_some_and(|g| g.len() < js.bytes.len()),
             "compressed once"
         );
+        let br = js.brotli.as_ref().expect("precompressed");
+        assert!(br.len() < js.bytes.len());
+        let mut decoded = Vec::new();
+        brotli::BrotliDecompress(&mut br.as_ref(), &mut decoded).unwrap();
+        assert_eq!(decoded, js.bytes);
         let url = assets.url("scripts/editor.js").expect("url");
         assert!(
             url.starts_with("/skin/a/scripts/editor.js?v=")
