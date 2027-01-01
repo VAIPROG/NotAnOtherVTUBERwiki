@@ -417,6 +417,24 @@ a.button-save, a.button-preview { display: inline-flex; align-items: center; jus
 .settings-card .button-preview { display: inline-flex; text-decoration: none; }
 .settings-stack { display: grid; gap: var(--s2); justify-items: start; }
 .settings-stack .field-input { width: 100%; }
+.field-input::file-selector-button { font: inherit; font-weight: 600; background: var(--bg-elevated); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem .8rem; margin-inline-end: .75rem; cursor: pointer; }
+.media-form { grid-template-columns: minmax(0, 1fr); }
+.file-picker { display: flex; align-items: center; gap: .8rem; width: 100%; min-width: 0; margin-top: .3rem; position: relative; background: var(--surface); border: 1px dashed var(--border-strong); padding: .85rem; border-radius: var(--radius); }
+.file-picker.has-file { border-style: solid; }
+.file-picker:hover, .file-picker:focus-within { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+.file-picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.file-picker .field-input { position: absolute; inset: 0; margin: 0; height: 100%; width: 100%; opacity: 0; cursor: pointer; }
+.file-picker .icon { width: 1.5rem; height: 1.5rem; color: var(--accent); flex: none; }
+.file-picker-info { flex: 1; min-width: 0; color: var(--muted); font-size: .9rem; font-weight: 400; }
+.file-picker-name { display: block; overflow-wrap: anywhere; }
+.has-file .file-picker-name { font-weight: 600; color: var(--ink); }
+.file-picker-action { padding: .5rem .8rem; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); font-size: .88rem; font-weight: 700; }
+.file-picker:hover .file-picker-action { background: var(--accent); color: var(--accent-ink); }
+@media (max-width: 30rem) {
+  .file-picker { padding: .65rem; gap: .5rem; }
+  .file-picker:not(.has-file) .file-picker-info { display: none; }
+  .file-picker-action { margin-inline-start: auto; }
+}
 .upload-field { width: min(100%, 32rem); min-width: 0; }
 .upload-field textarea { resize: vertical; }
 #upload-dialog { box-sizing: border-box; width: min(34rem, 94vw); max-height: 90vh; padding: var(--s4); color: var(--ink); background: var(--bg-elevated); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -2075,8 +2093,41 @@ details[open] > summary .eb-chevron { transform: rotate(180deg); }
    from the server and changes after an emote sync, so readers keep their copy
    until there is something new. A picture that fails to load is fetched once
    more past the cache. Pages work the same without any of this. #}
+<template id="file-picker">
+  <span class="file-picker">
+    <svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>
+    <span class="file-picker-info" aria-hidden="true">
+      <span class="file-picker-name">{{ t("media.drop_file") }}</span>
+      <small></small>
+    </span>
+    <span class="file-picker-action" aria-hidden="true" data-replace="{{ t('media.pick_again') }}">{{ t("media.pick_file") }}</span>
+  </span>
+</template>
 <script nonce="{{ csp_nonce() }}">
 (function () {
+  // Keep the native input for keyboard access, validation and drag-and-drop.
+  document.querySelectorAll('input.field-input[type="file"]:not([hidden])').forEach(function (input) {
+    var picker = document.getElementById("file-picker").content.firstElementChild.cloneNode(true);
+    var action = picker.querySelector(".file-picker-action");
+    var label = picker.querySelector(".file-picker-name");
+    var empty = label.textContent, choose = action.textContent;
+    function update() {
+      var file = input.files[0];
+      picker.classList.toggle("has-file", !!file);
+      label.textContent = file ? file.name : empty;
+      input.title = file ? file.name : choose;
+      action.textContent = file ? action.dataset.replace : choose;
+      picker.querySelector("use").setAttribute("href", file ? "#i-file-text" : "#i-upload");
+      picker.querySelector("small").textContent = file ? new Intl.NumberFormat(document.documentElement.lang, {
+        style: "unit", unit: file.size < 1000000 ? "kilobyte" : "megabyte", maximumFractionDigits: 1
+      }).format(file.size / (file.size < 1000000 ? 1000 : 1000000)) : "";
+    }
+    input.before(picker);
+    picker.appendChild(input);
+    input.addEventListener("change", update);
+    if (input.form) input.form.addEventListener("reset", function () { setTimeout(update, 0); });
+    update();
+  });
   if ("serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.register("/emote-cache.js?v={{ emote_cache | default(0) }}", { scope: "/" }).catch(function () {});
   }
