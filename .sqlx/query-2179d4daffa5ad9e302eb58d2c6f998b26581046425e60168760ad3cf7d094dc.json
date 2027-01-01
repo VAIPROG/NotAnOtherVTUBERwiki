@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media SET translation_source = $2 WHERE id = $1 AND hidden_at IS NULL\n         AND NOT EXISTS (SELECT 1 FROM media_translations\n                         WHERE translated_id = $1 OR (original_id = $1 AND locale = $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2179d4daffa5ad9e302eb58d2c6f998b26581046425e60168760ad3cf7d094dc"
+}

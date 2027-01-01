@@ -305,7 +305,7 @@ pub async fn read_file_field(
     Ok(None)
 }
 
-async fn file_bytes(
+pub(crate) async fn file_bytes(
     mut field: axum::extract::multipart::Field<'_>,
     max: usize,
 ) -> Result<(String, Vec<u8>), Refusal> {

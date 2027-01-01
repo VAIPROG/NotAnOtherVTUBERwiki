@@ -382,7 +382,7 @@ async fn finish(
     used: Vec<String>,
     uses_clock: bool,
 ) -> Result<Expanded, AppError> {
-    let text = crate::files::resolve(db, wiki.id, text).await?;
+    let text = crate::files::resolve(db, wiki.id, wiki.locale, text).await?;
     let modules = crate::modules::used_in(&text);
     Ok(Expanded {
         uses_clock,

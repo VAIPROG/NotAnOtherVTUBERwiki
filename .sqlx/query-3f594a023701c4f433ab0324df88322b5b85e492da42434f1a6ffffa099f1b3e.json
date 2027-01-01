@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT storage_key, name, kind, (hidden_at IS NOT NULL) AS \"hidden!\"\n           FROM media WHERE wiki_id = $1 AND name = ANY($2)",
+  "query": "SELECT l.locale, t.name, t.hidden_at FROM media_translations l\n             JOIN media t ON t.id = l.translated_id\n             WHERE l.original_id = $1 AND t.wiki_id = $2 ORDER BY l.locale",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "storage_key",
+        "name": "locale",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "media",
-            "name": "storage_key"
+            "table": "media_translations",
+            "name": "locale"
           }
         }
       },
@@ -27,34 +27,27 @@
       },
       {
         "ordinal": 2,
-        "name": "kind",
-        "type_info": "Text",
+        "name": "hidden_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "media",
-            "name": "kind"
+            "name": "hidden_at"
           }
         }
-      },
-      {
-        "ordinal": 3,
-        "name": "hidden!",
-        "type_info": "Bool",
-        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Uuid",
-        "TextArray"
+        "Uuid"
       ]
     },
     "nullable": [
       false,
       false,
-      false,
-      null
+      true
     ]
   },
-  "hash": "03e9fae3f8f645fb21f313d1bd13350700555460a380b4ce6fdddb12fd336637"
+  "hash": "3f594a023701c4f433ab0324df88322b5b85e492da42434f1a6ffffa099f1b3e"
 }

@@ -148,13 +148,22 @@ struct File {
 async fn files_named(
     db: &sqlx::PgPool,
     wiki_id: Uuid,
+    locale: &str,
     names: &[String],
 ) -> Result<HashMap<String, File>, AppError> {
     let rows = sqlx::query!(
-        r#"SELECT storage_key, name, kind, (hidden_at IS NOT NULL) AS "hidden!"
-           FROM media WHERE wiki_id = $1 AND name = ANY($2)"#,
+        r#"SELECT COALESCE(t.storage_key, m.storage_key) AS "storage_key!", m.name, m.kind,
+                  COALESCE(t.name, m.name) AS "resolved_name!",
+                  (m.hidden_at IS NOT NULL) AS "hidden!"
+           FROM media m
+           LEFT JOIN media_translations l ON l.original_id = m.id AND l.locale = $3
+             AND m.hidden_at IS NULL AND m.translation_source IS NOT NULL AND m.translation_source <> $3
+           LEFT JOIN media t ON t.id = l.translated_id AND t.wiki_id = m.wiki_id
+             AND t.kind = m.kind AND t.hidden_at IS NULL
+           WHERE m.wiki_id = $1 AND m.name = ANY($2)"#,
         wiki_id,
-        names
+        names,
+        locale
     )
     .fetch_all(db)
     .await?;
@@ -162,10 +171,10 @@ async fn files_named(
         .into_iter()
         .map(|row| {
             (
-                row.name.clone(),
+                row.name,
                 File {
                     storage_key: row.storage_key,
-                    name: row.name,
+                    name: row.resolved_name,
                     kind: row.kind,
                     hidden: row.hidden,
                 },
@@ -180,6 +189,7 @@ async fn files_named(
 pub(crate) async fn resolve(
     db: &sqlx::PgPool,
     wiki_id: Uuid,
+    locale: &str,
     markdown: String,
 ) -> Result<String, AppError> {
     const WANTED: [&str; 4] = ["image:", "audio:", "video:", "file:"];
@@ -196,7 +206,7 @@ pub(crate) async fn resolve(
         .collect();
     names.sort();
     names.dedup();
-    let files = files_named(db, wiki_id, &names).await?;
+    let files = files_named(db, wiki_id, locale, &names).await?;
     let mut out = markdown;
     // From the end, so earlier ranges stay valid.
     for (range, dest, is_image) in found.into_iter().rev() {
@@ -353,7 +363,10 @@ pub(crate) async fn page(
 ) -> Result<Response, AppError> {
     let Some(file) = sqlx::query!(
         r#"SELECT m.id, m.storage_key, m.name, m.kind, m.mime, m.filename, m.size_bytes, m.width,
-                  m.height, m.created_at, m.uploader_id, m.hidden_at, m.hidden_reason,
+                  m.height, m.created_at, m.uploader_id, m.hidden_at, m.hidden_reason, m.translation_source,
+                  (SELECT parent.name FROM media_translations l JOIN media parent ON parent.id=l.original_id
+                   WHERE l.translated_id = m.id AND parent.wiki_id=m.wiki_id AND parent.hidden_at IS NULL) AS "parent?",
+                  EXISTS(SELECT 1 FROM media_translations l WHERE l.translated_id = m.id) AS "is_translation!",
                   (SELECT u.username FROM users u WHERE u.id = m.uploader_id) AS "uploader?",
                   (SELECT u.username FROM users u WHERE u.id = m.hidden_by) AS "hidden_by?"
            FROM media m
@@ -392,6 +405,31 @@ pub(crate) async fn page(
         hidden: file.hidden_at.is_some(),
     };
     let may_replace = crate::file_actions::may_replace(&ctx.actor, &target);
+    let languages = ctx.offered_languages();
+    let variants = if !file.is_translation && (file.translation_source.is_some() || may_replace) {
+        sqlx::query!(
+            "SELECT l.locale, t.name, t.hidden_at FROM media_translations l
+             JOIN media t ON t.id = l.translated_id
+             WHERE l.original_id = $1 AND t.wiki_id = $2 ORDER BY l.locale",
+            file.id,
+            ctx.wiki.id
+        )
+        .fetch_all(&state.db)
+        .await?
+    } else {
+        Vec::new()
+    };
+    let available: Vec<_> = languages
+        .iter()
+        .filter(|code| !variants.iter().any(|v| v.locale == **code))
+        .collect();
+    let missing: Vec<_> = available
+        .iter()
+        .filter(|code| Some(code.as_str()) != file.translation_source.as_deref())
+        .collect();
+    let translations: Vec<_> = variants.iter().filter(|v| v.hidden_at.is_none() || moderator).map(|v| {
+        minijinja::context! { locale => v.locale, name => v.name, href => ctx.link_for(&v.locale, &format!("/{canonical}:{}", v.name)) }
+    }).collect();
     let versions = crate::file_actions::versions(&state.db, ctx, &target, may_replace).await?;
     let description = pages::find_page(&state.db, ctx.wiki.id, &path, &ctx.content_locale).await?;
     // A description may put the file in categories, as an article would.
@@ -414,7 +452,8 @@ pub(crate) async fn page(
            WHERE p.wiki_id = $1 AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL
              AND p.id IN (SELECT f.page_id FROM file_uses f
                           JOIN media_versions v ON v.storage_key = f.storage_key
-                          WHERE f.wiki_id = $1 AND v.media_id = $2)
+                          WHERE f.wiki_id = $1 AND (v.media_id = $2 OR v.media_id IN
+                            (SELECT translated_id FROM media_translations WHERE original_id = $2)))
            ORDER BY (p.namespace = 'main') DESC, p.title, p.locale, p.id LIMIT $3"#,
         ctx.wiki.id,
         file.id,
@@ -485,6 +524,13 @@ pub(crate) async fn page(
                 add_description => ctx.link(&format!("/new?slug={path}")),
                 uses => uses,
                 use_count => use_count,
+                translated_file => file.is_translation,
+                parent_file => file.parent.map(|name| ctx.link(&format!("/{canonical}:{name}"))),
+                translations => translations,
+                translation_source => file.translation_source,
+                source_choices => available,
+                source_default => file.translation_source.as_deref().unwrap_or(&ctx.wiki.default_locale),
+                missing_languages => missing,
                 versions => versions,
                 may_replace => may_replace,
                 may_hide => moderator,

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.title, p.slug, p.locale, p.namespace::text AS \"namespace!\",\n                  count(*) OVER () AS \"total!\"\n           FROM pages p\n           WHERE p.wiki_id = $1 AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL\n             AND p.id IN (SELECT f.page_id FROM file_uses f\n                          JOIN media_versions v ON v.storage_key = f.storage_key\n                          WHERE f.wiki_id = $1 AND v.media_id = $2)\n           ORDER BY (p.namespace = 'main') DESC, p.title, p.locale, p.id LIMIT $3",
+  "query": "SELECT p.title, p.slug, p.locale, p.namespace::text AS \"namespace!\",\n                  count(*) OVER () AS \"total!\"\n           FROM pages p\n           WHERE p.wiki_id = $1 AND p.deleted_at IS NULL AND p.current_revision_id IS NOT NULL\n             AND p.id IN (SELECT f.page_id FROM file_uses f\n                          JOIN media_versions v ON v.storage_key = f.storage_key\n                          WHERE f.wiki_id = $1 AND (v.media_id = $2 OR v.media_id IN\n                            (SELECT translated_id FROM media_translations WHERE original_id = $2)))\n           ORDER BY (p.namespace = 'main') DESC, p.title, p.locale, p.id LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -64,5 +64,5 @@
       null
     ]
   },
-  "hash": "cccee9c36cab850fa33971e2e909b4a7f19aed5154c2a961f7e1bfe6801d09af"
+  "hash": "6fc9453213a06b73efa350a1c7fa02fd6d719139af27f39bd4f26321478dc3d7"
 }

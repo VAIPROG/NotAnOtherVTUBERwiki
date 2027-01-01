@@ -393,6 +393,13 @@ fn routes(state: AppState) -> Router {
                 state.config.upload_max_bytes + 64 * 1024,
             )),
         )
+        .route("/{slug}/localization", post(file_actions::localization))
+        .route(
+            "/{slug}/translate-file",
+            post(file_actions::translate_file).layer(axum::extract::DefaultBodyLimit::max(
+                state.config.upload_max_bytes + 64 * 1024,
+            )),
+        )
         .route("/{slug}/restore-version", post(file_actions::restore))
         .route("/{slug}/visibility", post(file_actions::visibility))
         .route("/{slug}/delete-file", post(file_actions::delete))

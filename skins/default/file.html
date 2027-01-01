@@ -86,6 +86,57 @@
   {% endif %}
 </section>
 
+{% if not hidden and (parent_file or (not translated_file and (may_replace or translation_source))) %}
+<section class="file-card file-languages" id="file-languages" aria-labelledby="languages-heading">
+  <h2 id="languages-heading">{{ t("file.languages") }}</h2>
+  {% if parent_file %}
+  <a href="{{ parent_file }}#file-languages">{{ t("file.source_file") }}</a>
+  {% else %}
+  {% if may_replace %}
+  <form method="post" action="{{ base }}/{{ slug }}/localization">
+    <label><input type="checkbox" name="enabled" value="yes" {% if translation_source %}checked{% endif %} /> {{ t("file.localize") }}</label>
+    <p class="field-note">{{ t("file.fallback") }}</p>
+    <div class="crop-actions">
+      <label>{{ t("file.source_language") }}
+        <select class="field-input" name="source" required>
+          {% for option in language_options %}{% if option.code in source_choices %}
+          <option value="{{ option.code }}" lang="{{ option.code }}" {% if source_default == option.code %}selected{% endif %}>{{ option.native_name }}</option>
+          {% endif %}{% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="button-preview">{{ t("file.save_languages") }}</button>
+    </div>
+  </form>
+  {% endif %}
+  {% if translation_source %}
+  <ul>
+    <li><strong>{{ translation_source|upper }}</strong> · {{ t("file.source_file") }}</li>
+    {% for tr in translations %}<li><strong>{{ tr.locale|upper }}</strong> · <a href="{{ tr.href }}">{{ tr.name }}</a></li>{% endfor %}
+  </ul>
+  {% if may_replace and missing_languages %}
+  <details class="file-new-version">
+    <summary>{{ t("file.add_translation") }}</summary>
+    <form method="post" action="{{ base }}/{{ slug }}/translate-file" enctype="multipart/form-data" class="settings-stack media-form">
+      <label class="field">{{ t("file.target_language") }}
+        <select name="locale" class="field-input" required>
+          {% for option in language_options %}{% if option.code in missing_languages %}
+          <option value="{{ option.code }}" lang="{{ option.code }}">{{ option.native_name }}</option>
+          {% endif %}{% endfor %}
+        </select>
+      </label>
+      <label class="field upload-field">{{ t("media.choose") }}
+        <input class="field-input" type="file" name="file" required />
+      </label>
+      {% include "_upload_preview.html" %}
+      <button class="button-save" type="submit">{{ t("file.add_translation") }}</button>
+    </form>
+  </details>
+  {% endif %}
+  {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="file-uses" aria-labelledby="file-uses">
   <h2 id="file-uses">{{ t("file.used_on") }} ({{ use_count }})</h2>
   {% if uses %}

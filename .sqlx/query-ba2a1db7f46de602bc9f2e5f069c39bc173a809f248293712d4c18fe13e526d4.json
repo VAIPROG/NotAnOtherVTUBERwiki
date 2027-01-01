@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.id, m.storage_key, m.name, m.kind, m.mime, m.filename, m.size_bytes, m.width,\n                  m.height, m.created_at, m.uploader_id, m.hidden_at, m.hidden_reason,\n                  (SELECT u.username FROM users u WHERE u.id = m.uploader_id) AS \"uploader?\",\n                  (SELECT u.username FROM users u WHERE u.id = m.hidden_by) AS \"hidden_by?\"\n           FROM media m\n           WHERE m.wiki_id = $1 AND m.name = $2",
+  "query": "SELECT m.id, m.storage_key, m.name, m.kind, m.mime, m.filename, m.size_bytes, m.width,\n                  m.height, m.created_at, m.uploader_id, m.hidden_at, m.hidden_reason, m.translation_source,\n                  (SELECT parent.name FROM media_translations l JOIN media parent ON parent.id=l.original_id\n                   WHERE l.translated_id = m.id AND parent.wiki_id=m.wiki_id AND parent.hidden_at IS NULL) AS \"parent?\",\n                  EXISTS(SELECT 1 FROM media_translations l WHERE l.translated_id = m.id) AS \"is_translation!\",\n                  (SELECT u.username FROM users u WHERE u.id = m.uploader_id) AS \"uploader?\",\n                  (SELECT u.username FROM users u WHERE u.id = m.hidden_by) AS \"hidden_by?\"\n           FROM media m\n           WHERE m.wiki_id = $1 AND m.name = $2",
   "describe": {
     "columns": [
       {
@@ -148,12 +148,35 @@
       },
       {
         "ordinal": 13,
+        "name": "translation_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "translation_source"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "parent?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "is_translation!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
         "name": "uploader?",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 17,
         "name": "hidden_by?",
         "type_info": "Text",
         "origin": "Expression"
@@ -179,9 +202,12 @@
       true,
       true,
       true,
+      true,
+      null,
+      null,
       null,
       null
     ]
   },
-  "hash": "12c67d0a8f732e011b26268c3dca55897fd409dfc00d2957cc2d55c1fb40e125"
+  "hash": "ba2a1db7f46de602bc9f2e5f069c39bc173a809f248293712d4c18fe13e526d4"
 }

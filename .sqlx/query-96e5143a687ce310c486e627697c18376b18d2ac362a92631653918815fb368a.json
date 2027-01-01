@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(t.storage_key, m.storage_key) AS \"storage_key!\", m.name, m.kind,\n                  COALESCE(t.name, m.name) AS \"resolved_name!\",\n                  (m.hidden_at IS NOT NULL) AS \"hidden!\"\n           FROM media m\n           LEFT JOIN media_translations l ON l.original_id = m.id AND l.locale = $3\n             AND m.hidden_at IS NULL AND m.translation_source IS NOT NULL AND m.translation_source <> $3\n           LEFT JOIN media t ON t.id = l.translated_id AND t.wiki_id = m.wiki_id\n             AND t.kind = m.kind AND t.hidden_at IS NULL\n           WHERE m.wiki_id = $1 AND m.name = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "storage_key!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "resolved_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "96e5143a687ce310c486e627697c18376b18d2ac362a92631653918815fb368a"
+}

@@ -395,6 +395,221 @@ fn refuse_upload(
 }
 
 #[derive(serde::Deserialize)]
+pub struct Localization {
+    enabled: Option<String>,
+    source: String,
+}
+
+pub async fn localization(
+    State(state): State<AppState>,
+    Extension(user): Extension<Option<CurrentUser>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<Localization>,
+) -> Result<Response, AppError> {
+    let ctx = or_respond!(crate::resolve::required(&state, &headers, user.as_ref()).await?);
+    let Some(file) = target(&state.db, ctx.wiki.id, &slug).await? else {
+        return Ok(crate::errors::not_found());
+    };
+    let path = file.path();
+    if !may_replace(&ctx.actor, &file) || file.hidden {
+        return forbidden(&ctx, &path);
+    }
+    let source = form.enabled.map(|_| form.source);
+    if source
+        .as_ref()
+        .is_some_and(|code| !ctx.offered_languages().contains(code))
+    {
+        return Ok(pages::bad_request(&ctx.t("file.language_conflict")));
+    }
+    let changed = sqlx::query!(
+        "UPDATE media SET translation_source = $2 WHERE id = $1 AND hidden_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM media_translations
+                         WHERE translated_id = $1 OR (original_id = $1 AND locale = $2))",
+        file.id,
+        source
+    )
+    .execute(&state.db)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return refuse(&ctx, &path, StatusCode::CONFLICT, "file.language_conflict");
+    }
+    audit(
+        &state,
+        &ctx,
+        "media.localization",
+        &file,
+        json!({"source": source}),
+    )
+    .await;
+    Ok(pages::see_other(
+        &ctx.link(&format!("/{path}#file-languages")),
+    ))
+}
+
+// The new file, its first revision and the language binding commit together.
+// Lock the parent so a concurrent upload cannot take the same language slot.
+async fn attach_translation(
+    db: &sqlx::PgPool,
+    wiki: Uuid,
+    actor: Option<Uuid>,
+    file: &Target,
+    locale: &str,
+    filename: &str,
+    stored: &Stored,
+) -> Result<bool, AppError> {
+    let mut tx = db.begin().await?;
+    let parent = sqlx::query_scalar!(
+        "SELECT id FROM media WHERE id = $1 AND wiki_id = $2 AND hidden_at IS NULL
+         AND translation_source <> $3 AND kind = $4 FOR UPDATE",
+        file.id,
+        wiki,
+        locale,
+        stored.kind.class
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if parent.is_none() {
+        return Ok(false);
+    }
+    let id = Uuid::new_v4();
+    let stem = crate::files::stem_of(&file.name);
+    let stem = format!(
+        "{}-{}",
+        &stem[..stem.len().min(64)],
+        locale.to_ascii_lowercase()
+    );
+    for n in 1..=100 {
+        let name = crate::files::numbered(&stem, n, stored.kind.ext);
+        if !crate::files::name_is_valid(&name) {
+            return Ok(false);
+        }
+        let inserted =
+            sqlx::query!(
+            "INSERT INTO media (id, wiki_id, uploader_id, storage_key, filename, mime, size_bytes,
+                                width, height, name, kind)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             ON CONFLICT DO NOTHING",
+            id, wiki, actor, stored.key, filename, stored.kind.mime, stored.size as i64,
+            stored.width.map(|v| v as i32), stored.height.map(|v| v as i32), name, stored.kind.class
+        )
+            .execute(&mut *tx)
+            .await?;
+        if inserted.rows_affected() == 0 {
+            if n == 1
+                && sqlx::query_scalar!(
+                    "SELECT id FROM media WHERE wiki_id = $1 AND storage_key = $2",
+                    wiki,
+                    stored.key
+                )
+                .fetch_optional(&mut *tx)
+                .await?
+                .is_some()
+            {
+                return Ok(false);
+            }
+            continue;
+        }
+        let linked = sqlx::query!(
+            "INSERT INTO media_translations(original_id, locale, translated_id)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+            file.id,
+            locale,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        if linked.rows_affected() != 1 {
+            return Ok(false);
+        }
+        add_version(&mut tx, id, stored, filename, actor, None).await?;
+        tx.commit().await?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+pub async fn translate_file(
+    State(state): State<AppState>,
+    Extension(user): Extension<Option<CurrentUser>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Result<Response, AppError> {
+    let ctx = or_respond!(crate::resolve::required(&state, &headers, user.as_ref()).await?);
+    let Some(file) = target(&state.db, ctx.wiki.id, &slug).await? else {
+        return Ok(crate::errors::not_found());
+    };
+    let path = file.path();
+    if !may_replace(&ctx.actor, &file) || file.hidden {
+        return forbidden(&ctx, &path);
+    }
+    if !crate::media::within_daily_quota(&state, &ctx).await? {
+        return refuse_upload(&state, &ctx, &path, Refusal::Quota);
+    }
+    let max = state.config.upload_max_bytes;
+    let mut locale = String::new();
+    let mut upload = None;
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(_) => return refuse_upload(&state, &ctx, &path, Refusal::TooLarge),
+        };
+        match field.name() {
+            Some("locale") => locale = field.text().await.unwrap_or_default(),
+            Some("file") if upload.is_none() => match crate::media::file_bytes(field, max).await {
+                Ok(value) => upload = Some(value),
+                Err(reason) => return refuse_upload(&state, &ctx, &path, reason),
+            },
+            _ => {}
+        }
+    }
+    let Some((filename, data)) = upload else {
+        return refuse_upload(&state, &ctx, &path, Refusal::Empty);
+    };
+    if !ctx.offered_languages().contains(&locale) {
+        return Ok(pages::bad_request(&ctx.t("file.language_conflict")));
+    }
+    if !crate::media::sniff(&data).is_some_and(|kind| kind.class == file.kind) {
+        return refuse(
+            &ctx,
+            &path,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "file.other_kind",
+        );
+    }
+    let stored = match crate::media::store(&state, "media", data, max).await? {
+        Ok(stored) => stored,
+        Err(reason) => return refuse_upload(&state, &ctx, &path, reason),
+    };
+    if !attach_translation(
+        &state.db,
+        ctx.wiki.id,
+        ctx.actor.user_id,
+        &file,
+        &locale,
+        &crate::media::clean_filename(&filename),
+        &stored,
+    )
+    .await?
+    {
+        return refuse(&ctx, &path, StatusCode::CONFLICT, "file.language_conflict");
+    }
+    audit(
+        &state,
+        &ctx,
+        "media.translate",
+        &file,
+        json!({"locale": locale, "key": stored.key}),
+    )
+    .await;
+    Ok(pages::see_other(
+        &ctx.link(&format!("/{path}#file-languages")),
+    ))
+}
+
+#[derive(serde::Deserialize)]
 pub struct RestoreForm {
     version: String,
 }
@@ -684,6 +899,56 @@ mod db_tests {
     }
 
     #[sqlx::test(migrations = "../../migrations")]
+    async fn translation_uses_page_language_and_falls_back(db: PgPool) {
+        let here = wiki(&db, "here").await;
+        let there = wiki(&db, "there").await;
+        let (base, ru, other) = (stored('a'), stored('b'), stored('c'));
+        let original = upload(&db, here, "map.png", &base).await;
+        upload(&db, there, "map.png", &other).await;
+        let add = |locale| attach_translation(&db, here, None, &original, locale, "ru.png", &ru);
+        let show =
+            |wiki, lang| crate::files::resolve(&db, wiki, lang, "![Map](image:map.png)".into());
+        assert!(!add("ru").await.unwrap());
+        sqlx::query("UPDATE media SET translation_source='en' WHERE id=$1")
+            .bind(original.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(!add("en").await.unwrap());
+        assert!(add("ru").await.unwrap());
+        assert!(!add("ru").await.unwrap());
+        assert!(show(here, "ru").await.unwrap().contains(&ru.url));
+        let link = crate::files::resolve(&db, here, "ru", "[Map](image:map.png)".into())
+            .await
+            .unwrap();
+        assert!(link.contains("/image:map-ru.png"));
+        assert!(show(here, "en").await.unwrap().contains(&base.url));
+        assert!(show(here, "de").await.unwrap().contains(&base.url));
+        assert!(show(there, "ru").await.unwrap().contains(&other.url));
+        let translated = target(&db, here, "image:map-ru.png")
+            .await
+            .unwrap()
+            .unwrap();
+        hide(&db, &translated, true).await;
+        assert!(show(here, "ru").await.unwrap().contains(&base.url));
+        hide(&db, &translated, false).await;
+        sqlx::query("UPDATE media SET translation_source=NULL WHERE id=$1")
+            .bind(original.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(show(here, "ru").await.unwrap().contains(&base.url));
+        sqlx::query("UPDATE media SET translation_source='en' WHERE id=$1")
+            .bind(original.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(show(here, "ru").await.unwrap().contains(&ru.url));
+        remove(&db, translated.id).await.unwrap();
+        assert!(show(here, "ru").await.unwrap().contains(&base.url));
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
     async fn a_new_version_replaces_the_file_everywhere_and_keeps_the_old(db: PgPool) {
         let here = wiki(&db, "here").await;
         let there = wiki(&db, "there").await;
@@ -696,14 +961,14 @@ mod db_tests {
             .expect("new version");
 
         let md = "![Cat](image:cat.png)".to_string();
-        let now_here = crate::files::resolve(&db, here, md.clone())
+        let now_here = crate::files::resolve(&db, here, "en", md.clone())
             .await
             .expect("resolve");
         assert!(
             now_here.contains(&b.url),
             "the article shows the new version: {now_here}"
         );
-        let now_there = crate::files::resolve(&db, there, md)
+        let now_there = crate::files::resolve(&db, there, "en", md)
             .await
             .expect("resolve");
         assert!(
@@ -737,7 +1002,7 @@ mod db_tests {
 
         hide(&db, &file, true).await;
         assert!(!servable(&db, &a.key).await.expect("servable"));
-        let md = crate::files::resolve(&db, here, "![Cat](image:cat.png)".into())
+        let md = crate::files::resolve(&db, here, "en", "![Cat](image:cat.png)".into())
             .await
             .expect("resolve");
         assert!(!md.contains(&a.url), "articles no longer show it: {md}");
