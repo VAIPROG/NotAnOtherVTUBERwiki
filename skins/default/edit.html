@@ -209,6 +209,16 @@
 <span class="muted-cell autosave-status" id="autosave-status" role="status" aria-live="polite"></span>
 </div>
 </form>
+<dialog id="upload-dialog" aria-labelledby="upload-title">
+  <form method="dialog" class="settings-stack">
+    <h2 id="upload-title">{{ t("media.upload") }}</h2>
+    {% include "_upload_fields.html" %}
+    <div class="upload-actions">
+      <button class="button-preview" type="button" id="upload-cancel">{{ t("formats.cancel") }}</button>
+      <button class="button-save" value="upload" type="submit">{{ t("media.upload") }}</button>
+    </div>
+  </form>
+</dialog>
 <div class="selbar" id="selbar" hidden>
 <button type="button" data-wrap="**" title="Bold"><b>B</b></button>
 <button type="button" data-wrap="*" title="Italic"><i>I</i></button>
@@ -558,35 +568,62 @@
   var imageFile = document.getElementById("image-file");
   var uploadTimer;
   var imageStatus = document.getElementById("image-status");
+  var dialog = document.getElementById("upload-dialog");
+  function askDetails(original) {
+    return new Promise(function (resolve) {
+      var form = dialog.querySelector("form");
+      var field = form.elements.namedItem("name");
+      form.reset();
+      field.value = original.slice(0, field.maxLength);
+      var start = area.selectionStart, end = area.selectionEnd;
+      dialog.returnValue = "";
+      dialog.addEventListener("close", function () {
+        area.setSelectionRange(start, end);
+        resolve(dialog.returnValue === "upload" ? new FormData(form) : null);
+      }, { once: true });
+      dialog.showModal();
+      field.focus();
+      var dot = field.value.lastIndexOf(".");
+      field.setSelectionRange(0, dot > 0 ? dot : field.value.length);
+    });
+  }
+  if (dialog) document.getElementById("upload-cancel").onclick = function () { dialog.close(); };
+  function insertUpload(json) {
+    var before = area.value.slice(0, area.selectionStart).split("\n").pop();
+    var inCard = /^\s*(?:\|\s*image\s*=|image\s*:)\s*$/i.test(before);
+    insertSnippet(inCard && json.name ? json.name : json.markdown + "\n");
+  }
   if (imageBtn && imageFile && window.fetch && window.FormData) {
     imageBtn.hidden = false;
     var imageMax = parseInt(imageFile.dataset.max, 10) || 0;
     var notice = document.getElementById("upload-notice");
     var retryFile = document.getElementById("retry-file");
     var hideUpload = document.getElementById("hide-upload");
-    var say = function (text, progress, success) {
+    var say = function (text, progress, success, info) {
       clearTimeout(uploadTimer);
       if (!imageStatus) return;
-      var problem = !!text && !progress && !success;
+      var problem = !!text && !progress && !success && !info;
       notice.classList.toggle("upload-done", !!success);
       if (success) uploadTimer = setTimeout(function () { say(""); }, 3200);
       notice.classList.toggle("upload-error", problem);
-      retryFile.hidden = hideUpload.hidden = !problem;
+      retryFile.hidden = !problem;
+      hideUpload.hidden = !problem && !info;
       imageStatus.textContent = text;
     };
     retryFile.onclick = function () { imageFile.click(); };
     hideUpload.onclick = function () { say(""); imageBtn.focus(); };
-    var uploadOne = function (file) {
+    var uploadOne = async function (file, notes) {
       if (imageMax && file.size > imageMax) {
         return Promise.resolve(file.name + ": " + imageFile.dataset.tooLarge);
       }
-      var data = new FormData();
+      var data = await askDetails(file.name);
+      if (!data) return null;
       data.append("file", file);
       say(imageFile.dataset.uploading.replace("{name}", file.name), true);
       return fetch("/media/upload", { method: "POST", headers: { "Accept": "application/json" }, body: data })
         .then(function (res) {
           return res.json().then(function (json) {
-            if (res.ok && json.markdown) { insertSnippet(json.markdown + "\n"); return ""; }
+            if (res.ok && json.markdown) { insertUpload(json); if (json.notice) notes.push(json.notice); return ""; }
             return file.name + ": " + (json.error || imageFile.dataset.failed);
           }, function () {
             return file.name + ": " + (res.status === 413 ? imageFile.dataset.tooLarge : imageFile.dataset.failed);
@@ -603,14 +640,22 @@
     });
     var pick = document.getElementById("image-pick");
     if (pick) pick.addEventListener("click", function () { imageFile.click(); });
+    var uploadQueue = Promise.resolve();
     var uploadAll = function (files) {
-      var problems = [];
-      var chain = Promise.resolve();
+      var problems = [], notes = [];
+      var chain = uploadQueue;
+      var completed = 0;
       files.forEach(function (file) {
-        chain = chain.then(function () { return uploadOne(file); })
-          .then(function (problem) { if (problem) problems.push(problem); });
+        chain = chain.then(function () { return uploadOne(file, notes); })
+          .then(function (problem) { if (problem) problems.push(problem); else if (problem !== null) completed++; });
       });
-      return chain.then(function () { if (problems.length) say(problems.join(" · ")); else if (files.length) say(imageFile.dataset.done, false, true); });
+      uploadQueue = chain.then(function () {
+        if (problems.length) say(problems.concat(notes).join(" · "));
+        else if (notes.length) say(notes.join(" · "), false, false, true);
+        else if (completed) say(imageFile.dataset.done, false, true);
+        else say("");
+      }).catch(function () { say(imageFile.dataset.failed); });
+      return uploadQueue;
     };
     imageFile.addEventListener("change", function () {
       uploadAll(Array.prototype.slice.call(imageFile.files || [])).then(function () { imageFile.value = ""; });
@@ -658,18 +703,21 @@
   var importRow = document.getElementById("image-import");
   var importUrl = document.getElementById("image-url");
   var importGo = document.getElementById("image-url-go");
-  if (importRow && importUrl && importGo && window.fetch) {
-    var runImport = function () {
+  if (dialog && importRow && importUrl && importGo && say) {
+    var runImport = async function () {
       var url = importUrl.value.trim();
-      if (!url) return;
+      if (!url || dialog.open) return;
+      var details = await askDetails("");
+      if (!details) return;
+      details.set("url", url);
       say(imageFile.dataset.uploading.replace("{name}", url), true);
       fetch("/media/import", {
         method: "POST",
         headers: { "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded" },
-        body: "url=" + encodeURIComponent(url)
+        body: new URLSearchParams(details).toString()
       }).then(function (res) {
         return res.json().then(function (json) {
-          if (res.ok && json.markdown) { insertSnippet(json.markdown + "\n"); importUrl.value = ""; say(imageFile.dataset.done, false, true); }
+          if (res.ok && json.markdown) { insertUpload(json); importUrl.value = ""; say(json.notice || imageFile.dataset.done, false, !json.notice, !!json.notice); }
           else say(json.error || imageFile.dataset.failed);
         });
       }).catch(function () { say(imageFile.dataset.failed); });

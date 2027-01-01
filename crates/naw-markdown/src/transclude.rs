@@ -329,7 +329,7 @@ pub fn template_view(source: &str) -> String {
         ),
         "noinclude",
     );
-    substitute(&shown, &HashMap::new())
+    substitute(&shown, &HashMap::new(), &[])
 }
 
 /// A template's source as another page receives it.
@@ -572,7 +572,7 @@ impl Run<'_> {
         };
         self.used.insert(slug.clone());
         let params = params_of(source);
-        let body = substitute(&for_inclusion(source), &args);
+        let body = substitute(&for_inclusion(source), &args, &params);
         self.stack.push(slug);
         let mut expanded = self.text(&body, depth + 1);
         self.stack.pop();
@@ -881,7 +881,7 @@ impl Braces {
 
 /// Fills `{{{name}}}` and `{{{name|default}}}` from `args`. An unknown name
 /// with no default stays as written, so a mistake shows on the page.
-fn substitute(body: &str, args: &HashMap<String, String>) -> String {
+fn substitute(body: &str, args: &HashMap<String, String>, params: &[Param]) -> String {
     if !body.contains("{{{") {
         return body.to_string();
     }
@@ -909,8 +909,26 @@ fn substitute(body: &str, args: &HashMap<String, String>) -> String {
             [] => ("", None),
         };
         match (args.get(name), default) {
-            (Some(value), _) => out.push_str(value),
-            (None, Some(default)) => out.push_str(&substitute(default, args)),
+            (Some(value), _) => {
+                // Only qualify a bare upload name used as a Markdown destination.
+                // Conditions, literal text and already qualified URLs keep their value.
+                if out.ends_with("](")
+                    && body[end..].starts_with(')')
+                    && params.iter().any(|p| p.name == name && p.kind == "image")
+                    && value.split_once('.').is_some_and(|(stem, ext)| {
+                        !stem.is_empty()
+                            && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                            && matches!(
+                                ext.to_ascii_lowercase().as_str(),
+                                "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif"
+                            )
+                    })
+                {
+                    out.push_str("image:");
+                }
+                out.push_str(value);
+            }
+            (None, Some(default)) => out.push_str(&substitute(default, args, params)),
             (None, None) => out.push_str(&body[start..end]),
         }
         i = end;

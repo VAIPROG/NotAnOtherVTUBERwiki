@@ -795,6 +795,39 @@ mod db_tests {
     }
 
     #[sqlx::test(migrations = "../../migrations")]
+    async fn event_image_stays_in_the_card(db: PgPool) {
+        let w = wiki(&db, "event", "en").await;
+        template(
+            &db,
+            w,
+            "infobox-event",
+            "en",
+            include_str!("../../../seeds/filian/template/infobox-event.md"),
+            20,
+        )
+        .await;
+        let name = "03-birth-of-the-article.png";
+        let key = format!("media/ab/{}.png", "ab".repeat(32));
+        sqlx::query("INSERT INTO media (id,wiki_id,storage_key,filename,mime,size_bytes,name,kind) VALUES ($1,$2,$3,$4,'image/png',100,$4,'image')")
+            .bind(Uuid::new_v4()).bind(w).bind(&key).bind(name).execute(&db).await.unwrap();
+        for image in [name.to_string(), format!("image:{name}"), format!("/{key}")] {
+            let body = "{{Infobox event\n| name = The Great Banner Incident\n| image = PHOTO\n| caption = The birth of a historical manuscript.\n| date = 2027-01-01\n}}\n\nAfter".replace("PHOTO",&image);
+            let expanded = render(&db, w, "en", "en", &body).await;
+            let html = naw_markdown::render_html(&expanded);
+            let (card, rest) = html
+                .split_once("</aside>")
+                .unwrap_or_else(|| panic!("{expanded} => {html}"));
+            assert!(
+                card.contains(&format!(" src=\"/{key}\""))
+                    && card.contains("<em>The birth of a historical manuscript.</em>")
+                    && card.contains("2027-01-01"),
+                "{expanded} => {html}"
+            );
+            assert!(rest.contains("After") && !rest.contains("<img"));
+        }
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
     async fn a_template_never_leaves_its_wiki(db: PgPool) {
         let a = wiki(&db, "a", "en").await;
         let b = wiki(&db, "b", "en").await;

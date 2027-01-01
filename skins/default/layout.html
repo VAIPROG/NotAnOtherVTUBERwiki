@@ -417,6 +417,13 @@ a.button-save, a.button-preview { display: inline-flex; align-items: center; jus
 .settings-card .button-preview { display: inline-flex; text-decoration: none; }
 .settings-stack { display: grid; gap: var(--s2); justify-items: start; }
 .settings-stack .field-input { width: 100%; }
+.upload-field { width: min(100%, 32rem); min-width: 0; }
+.upload-field textarea { resize: vertical; }
+#upload-dialog { box-sizing: border-box; width: min(34rem, 94vw); max-height: 90vh; padding: var(--s4); color: var(--ink); background: var(--bg-elevated); border: 1px solid var(--line); border-radius: var(--radius); }
+#upload-dialog::backdrop { background: rgb(0 0 0 / .48); }
+#upload-dialog h2 { margin: 0; }
+#upload-dialog .settings-stack { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+#upload-dialog .upload-actions { display: flex; gap: var(--s2); justify-self: end; }
 .media-form { margin: var(--s4) 0; }
 /* An emote sits in the line like a word: text height, never taller. */
 /* Line height, like an emote in chat. `.content img` sets height: auto for

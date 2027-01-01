@@ -16,6 +16,7 @@
 {% if uploaded %}
 <div class="notice notice-ok" role="status">
   <p>{{ t("media.uploaded") }}</p>
+  {% if uploaded.notice %}<p>{{ uploaded.notice }}</p>{% endif %}
   <label class="visually-hidden" for="media-md-new">{{ uploaded.name }}</label>
   <input class="field-input media-md" id="media-md-new" readonly value="{{ uploaded.markdown }}" />
   <p class="field-note">{{ t("media.copy_hint") }} <a href="{{ uploaded.page }}">{{ t("media.open_page") }}</a></p>
@@ -28,6 +29,7 @@
            accept="image/png,image/jpeg,image/gif,image/webp,image/avif,audio/mpeg,audio/ogg,audio/opus,audio/flac,audio/wav,audio/mp4,video/mp4,video/webm,application/pdf" />
     <span class="field-note">{{ t("media.types") }}</span>
   </label>
+  {% include "_upload_fields.html" %}
   <button class="button-save" type="submit">
     <svg class="icon" aria-hidden="true"><use href="#i-photo" /></svg>{{ t("media.upload") }}</button>
 </form>
@@ -37,6 +39,7 @@
     <input class="field-input" name="url" type="url" required placeholder="https://..." />
     <span class="field-note">{{ t("media.from_url_note") }}</span>
   </label>
+  {% include "_upload_fields.html" %}
   <button class="button-preview" type="submit">{{ t("media.import") }}</button>
 </form>
 

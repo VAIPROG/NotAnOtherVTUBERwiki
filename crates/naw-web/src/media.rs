@@ -183,12 +183,14 @@ pub enum Refusal {
     Address,
     /// An import that could not be downloaded.
     Unreachable,
+    Metadata,
 }
 
 impl Refusal {
     /// Suffix shared by `media.refused_*` and `settings.avatar_*`.
     pub fn slug(self) -> &'static str {
         match self {
+            Self::Metadata => "metadata",
             Self::Empty => "empty",
             Self::TooLarge => "too_large",
             Self::NotAnImage => "type",
@@ -294,27 +296,90 @@ pub async fn read_file_field(
     field_name: &str,
     max: usize,
 ) -> Result<Option<(String, Vec<u8>)>, Refusal> {
-    while let Ok(Some(mut field)) = multipart.next_field().await {
+    while let Ok(Some(field)) = multipart.next_field().await {
         if field.name() != Some(field_name) {
             continue;
         }
-        let filename = field.file_name().unwrap_or("image").to_string();
-        let mut data = Vec::new();
-        loop {
-            match field.chunk().await {
-                Ok(Some(chunk)) => {
-                    if data.len() + chunk.len() > max {
-                        return Err(Refusal::TooLarge);
-                    }
-                    data.extend_from_slice(&chunk);
-                }
-                Ok(None) => break,
-                Err(_) => return Err(Refusal::TooLarge),
-            }
-        }
-        return Ok(Some((filename, data)));
+        return file_bytes(field, max).await.map(Some);
     }
     Ok(None)
+}
+
+async fn file_bytes(
+    mut field: axum::extract::multipart::Field<'_>,
+    max: usize,
+) -> Result<(String, Vec<u8>), Refusal> {
+    let filename = field.file_name().unwrap_or("image").to_string();
+    let mut data = Vec::new();
+    loop {
+        match field.chunk().await {
+            Ok(Some(chunk)) => {
+                if data.len() + chunk.len() > max {
+                    return Err(Refusal::TooLarge);
+                }
+                data.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(_) => return Err(Refusal::TooLarge),
+        }
+    }
+    Ok((filename, data))
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Details {
+    name: String,
+    description: String,
+}
+
+impl Details {
+    fn validate(&self) -> Result<(), Refusal> {
+        if self.name.chars().count() > 120 || self.description.chars().count() > 2000 {
+            return Err(Refusal::Metadata);
+        }
+        Ok(())
+    }
+    fn filename(&self, fallback: &str) -> String {
+        if self.name.trim().is_empty() {
+            clean_filename(fallback)
+        } else {
+            clean_filename(&self.name)
+        }
+    }
+}
+
+async fn read_upload(
+    multipart: &mut Multipart,
+    max: usize,
+) -> Result<(String, Vec<u8>, Details), Refusal> {
+    let mut details = Details::default();
+    let mut file = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| Refusal::TooLarge)?
+    {
+        match field.name() {
+            Some("file") if file.is_none() => file = Some(file_bytes(field, max).await?),
+            Some("name" | "description") => {
+                let name = field.name() == Some("name");
+                let (_, bytes) = file_bytes(field, 8000)
+                    .await
+                    .map_err(|_| Refusal::Metadata)?;
+                let text = String::from_utf8(bytes).map_err(|_| Refusal::Metadata)?;
+                if name {
+                    details.name = text;
+                } else {
+                    details.description = text;
+                }
+            }
+            _ => {}
+        }
+    }
+    details.validate()?;
+    let (filename, data) = file.ok_or(Refusal::Empty)?;
+    Ok((details.filename(&filename), data, details))
 }
 
 /// The base name without control characters, at most 120 characters.
@@ -550,6 +615,11 @@ pub async fn page(
     render_page(&state, &ctx, StatusCode::OK, None, None).await
 }
 
+struct Recorded {
+    name: String,
+    created: bool,
+}
+
 /// Records a stored file as this wiki's media, uploaded by the actor, and
 /// returns the name of its page. The same bytes uploaded again keep the name
 /// they already have; a new file takes its own name, numbered when taken.
@@ -560,7 +630,7 @@ async fn record(
     filename: &str,
     action: &'static str,
     source: Option<&str>,
-) -> Result<String, AppError> {
+) -> Result<Recorded, AppError> {
     let stem = crate::files::stem_of(filename);
     let mut name = None;
     for n in 1..=100 {
@@ -612,7 +682,10 @@ async fn record(
         .fetch_optional(&state.db)
         .await?
         {
-            return Ok(existing);
+            return Ok(Recorded {
+                name: existing,
+                created: false,
+            });
         }
     }
     let Some(name) = name else {
@@ -631,7 +704,10 @@ async fn record(
         },
     )
     .await;
-    Ok(name)
+    Ok(Recorded {
+        name,
+        created: true,
+    })
 }
 
 /// A file name for an imported image: the last path segment of its URL.
@@ -664,11 +740,12 @@ pub(crate) fn percent_decode(raw: &str) -> String {
 
 /// Downloads an image from `url` into this wiki's media, as an upload by the
 /// actor: the same checks, the same limit and the same daily allowance.
-pub async fn import(
+async fn import(
     state: &AppState,
     ctx: &crate::resolve::Ctx,
     url: &str,
-) -> Result<Result<(Stored, String, String), Refusal>, AppError> {
+    details: &Details,
+) -> Result<Result<(Stored, String, Recorded), Refusal>, AppError> {
     if !within_daily_quota(state, ctx).await? {
         return Ok(Err(Refusal::Quota));
     }
@@ -689,7 +766,7 @@ pub async fn import(
         Ok(stored) => stored,
         Err(refusal) => return Ok(Err(refusal)),
     };
-    let filename = name_from_url(url);
+    let filename = details.filename(&name_from_url(url));
     let name = record(state, ctx, &stored, &filename, "media.import", Some(url)).await?;
     Ok(Ok((stored, filename, name)))
 }
@@ -717,16 +794,17 @@ pub async fn localize(state: &AppState, ctx: &crate::resolve::Ctx, body: String)
     let mut local: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let work = async {
         for batch in urls.chunks(LOCALIZE_AT_ONCE) {
-            let results = futures_util::future::join_all(
-                batch
-                    .iter()
-                    .map(|url| async move { (url.clone(), import(state, ctx, url).await) }),
-            )
+            let results = futures_util::future::join_all(batch.iter().map(|url| async move {
+                (
+                    url.clone(),
+                    import(state, ctx, url, &Details::default()).await,
+                )
+            }))
             .await;
             for (url, result) in results {
                 // By page name, so the article links the file the way a person would.
                 if let Ok(Ok((_, _, name))) = result {
-                    local.insert(url, format!("image:{name}"));
+                    local.insert(url, format!("image:{}", name.name));
                 }
             }
         }
@@ -744,6 +822,8 @@ pub async fn localize(state: &AppState, ctx: &crate::resolve::Ctx, body: String)
 #[derive(serde::Deserialize)]
 pub struct ImportForm {
     url: String,
+    #[serde(flatten)]
+    details: Details,
 }
 
 /// `bytes=a-b`, `bytes=a-` or `bytes=-n` within `total`, as inclusive offsets.
@@ -779,22 +859,23 @@ pub async fn import_url(
     if !ctx.actor.can(Capability::PageEdit) {
         return Ok((StatusCode::FORBIDDEN, "uploading needs edit rights").into_response());
     }
-    let (stored, filename, name) = match import(&state, &ctx, &form.url).await? {
+    if let Err(reason) = form.details.validate() {
+        return refuse(&state, &ctx, wants_json, reason).await;
+    }
+    let (stored, filename, recorded) = match import(&state, &ctx, &form.url, &form.details).await? {
         Ok(done) => done,
         Err(refusal) => return refuse(&state, &ctx, wants_json, refusal).await,
     };
-    let markdown = markdown_for(stored.kind.class, &name, &filename);
-    let page = page_for(stored.kind.class, &name);
-    if wants_json {
-        return Ok(axum::Json(
-            json!({ "url": stored.url, "markdown": markdown, "name": name, "page": page }),
-        )
-        .into_response());
-    }
-    let uploaded = minijinja::context! {
-        url => stored.url, markdown => markdown, name => name, page => page, kind => stored.kind.class,
-    };
-    render_page(&state, &ctx, StatusCode::OK, Some(uploaded), None).await
+    uploaded(
+        &state,
+        &ctx,
+        wants_json,
+        stored,
+        filename,
+        recorded,
+        form.details,
+    )
+    .await
 }
 
 /// POST /media/upload: JSON for the editor script, a page for a plain form.
@@ -815,40 +896,110 @@ pub async fn upload(
     if !within_daily_quota(&state, &ctx).await? {
         return refuse(&state, &ctx, wants_json, Refusal::Quota).await;
     }
-    let (filename, data) =
-        match read_file_field(&mut multipart, "file", state.config.upload_max_bytes).await {
-            Ok(Some(found)) => found,
-            Ok(None) => return refuse(&state, &ctx, wants_json, Refusal::Empty).await,
+    let (filename, data, details) =
+        match read_upload(&mut multipart, state.config.upload_max_bytes).await {
+            Ok(found) => found,
             Err(refusal) => return refuse(&state, &ctx, wants_json, refusal).await,
         };
     let stored = match store(&state, "media", data, state.config.upload_max_bytes).await? {
         Ok(stored) => stored,
         Err(refusal) => return refuse(&state, &ctx, wants_json, refusal).await,
     };
-    let filename = clean_filename(&filename);
-    let name = record(&state, &ctx, &stored, &filename, "media.upload", None).await?;
+    let recorded = record(&state, &ctx, &stored, &filename, "media.upload", None).await?;
+    uploaded(
+        &state, &ctx, wants_json, stored, filename, recorded, details,
+    )
+    .await
+}
+
+async fn uploaded(
+    state: &AppState,
+    ctx: &crate::resolve::Ctx,
+    wants_json: bool,
+    stored: Stored,
+    filename: String,
+    recorded: Recorded,
+    details: Details,
+) -> Result<Response, AppError> {
+    let name = recorded.name;
     let markdown = markdown_for(stored.kind.class, &name, &filename);
     let page = page_for(stored.kind.class, &name);
+    // The media transaction already committed. Never overwrite a duplicate's
+    // description, or report a successful upload as a failed file transfer.
+    let notice = if !recorded.created {
+        Some(ctx.t("media.duplicate"))
+    } else if details.description.trim().is_empty() {
+        None
+    } else {
+        match pages::describe_upload(state, ctx, &page[1..], &name, details.description).await {
+            Ok(true) if ctx.actor.needs_review(true) => Some(ctx.t("media.pending_description")),
+            Ok(true) => None,
+            result => {
+                if let Err(err) = result {
+                    tracing::warn!(error=?err,"upload description not saved");
+                }
+                Some(ctx.t("media.description_failed"))
+            }
+        }
+    };
     if wants_json {
         return Ok(axum::Json(json!({
             "url": stored.url,
             "markdown": markdown,
             "name": name,
             "page": page,
+            "notice": notice,
             "width": stored.width,
             "height": stored.height,
         }))
         .into_response());
     }
     let uploaded = minijinja::context! {
-        url => stored.url, markdown => markdown, name => name, page => page, kind => stored.kind.class,
+        url => stored.url, markdown => markdown, name => name, page => page, kind => stored.kind.class, notice => notice,
     };
-    render_page(&state, &ctx, StatusCode::OK, Some(uploaded), None).await
+    render_page(state, ctx, StatusCode::OK, Some(uploaded), None).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn upload_reads_details_even_after_file() {
+        use axum::extract::FromRequest;
+        let body = "--naw\r\nContent-Disposition: form-data; name=\"file\"; filename=\"image.png\"\r\n\r\nabc\r\n--naw\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\narticle.png\r\n--naw\r\nContent-Disposition: form-data; name=\"description\"\r\n\r\nСнимок\r\n--naw--\r\n";
+        let req = axum::http::Request::post("/media")
+            .header("Content-Type", "multipart/form-data; boundary=naw")
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let mut multipart = Multipart::from_request(req, &()).await.unwrap();
+        let (name, bytes, mut details) = read_upload(&mut multipart, 3).await.unwrap();
+        assert_eq!(name, "article.png");
+        assert_eq!(bytes, b"abc");
+        assert_eq!(details.description, "Снимок");
+        details.description = "я".repeat(2001);
+        assert!(details.validate().is_err());
+    }
+
+    #[tokio::test]
+    async fn import_accepts_optional_details() {
+        use axum::extract::FromRequest;
+        for (extra, name) in [
+            ("", "default.png"),
+            ("&name=pick.png&description=caption", "pick.png"),
+        ] {
+            let req = axum::http::Request::post("/media/import")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .body(axum::body::Body::from(format!(
+                    "url=https://example.org/default.png{extra}"
+                )))
+                .unwrap();
+            let form = axum::Form::<ImportForm>::from_request(req, &())
+                .await
+                .unwrap();
+            assert_eq!(form.details.filename("default.png"), name);
+        }
+    }
 
     #[test]
     fn types_come_from_the_bytes() {

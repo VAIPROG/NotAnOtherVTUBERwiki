@@ -6,6 +6,7 @@
 ```yaml
 name:
 image:
+caption:
 date:
 end:
 place:

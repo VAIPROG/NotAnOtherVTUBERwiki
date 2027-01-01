@@ -1,0 +1,9 @@
+<label class="field upload-field">{{ t("media.save_name") }}
+  <input class="field-input" type="text" name="name" maxlength="120" autocomplete="off" placeholder="{{ t('media.name_default') }}" />
+  <span class="field-note">{{ t("media.name_hint") }}</span>
+</label>
+{% if can_create %}
+<label class="field upload-field">{{ t("media.description") }}
+  <textarea class="field-input" name="description" rows="3" maxlength="2000" placeholder="{{ t('media.description_hint') }}"></textarea>
+</label>
+{% endif %}

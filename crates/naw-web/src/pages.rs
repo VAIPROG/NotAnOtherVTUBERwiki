@@ -1685,9 +1685,41 @@ pub async fn create_page(
     Form(form): Form<NewForm>,
 ) -> Result<Response, AppError> {
     let ctx = or_respond!(crate::resolve::required(&state, &headers, user.as_ref()).await?);
+    create_with_context(&state, &ctx, form).await
+}
+
+/// A file description is an ordinary page, including review and newcomer rules.
+pub(crate) async fn describe_upload(
+    state: &AppState,
+    ctx: &Ctx,
+    slug: &str,
+    name: &str,
+    description: String,
+) -> Result<bool, AppError> {
+    let response = create_with_context(
+        state,
+        ctx,
+        NewForm {
+            slug: slug.to_owned(),
+            title: name.to_owned(),
+            body_md: description,
+            locale: ctx.content_locale.clone(),
+            summary: String::new(),
+            draft_id: String::new(),
+        },
+    )
+    .await?;
+    Ok(response.status() == StatusCode::SEE_OTHER)
+}
+
+async fn create_with_context(
+    state: &AppState,
+    ctx: &Ctx,
+    form: NewForm,
+) -> Result<Response, AppError> {
     if !ctx.actor.can(Capability::PageCreate) {
         return refuse(
-            &ctx,
+            ctx,
             &ctx.link("/new"),
             Capability::PageCreate,
             &ctx.t("error.no_create"),
@@ -1701,7 +1733,7 @@ pub async fn create_page(
     }
     if let Some(key) = reserved(&slug, |code| ctx.skin.messages.has(code)) {
         let message = ctx.t_with(key, &[("slug", &slug)]);
-        return new_form_again(&ctx, &form, &slug, &message, true);
+        return new_form_again(ctx, &form, &slug, &message, true);
     }
     let (namespace, bare) = split_path(&slug);
     // A description needs its file: there is no page for a file never uploaded.
@@ -1721,7 +1753,7 @@ pub async fn create_page(
         && !ctx.actor.can_edit_page(Some(floor))
     {
         return refuse(
-            &ctx,
+            ctx,
             &ctx.link("/new"),
             Capability::PageCreate,
             &ctx.t(if namespace == "module" {
@@ -1735,7 +1767,7 @@ pub async fn create_page(
         && !ctx.actor.can_edit_page(Some(floor))
     {
         return refuse(
-            &ctx,
+            ctx,
             &ctx.link("/new"),
             Capability::PageCreate,
             &ctx.t("legal.system_page"),
@@ -1745,23 +1777,23 @@ pub async fn create_page(
         Ok(draft) => draft,
         Err(reason) => return Ok(bad_request(reason)),
     };
-    draft.body_md = crate::media::localize(&state, &ctx, draft.body_md).await;
-    let locale = chosen_locale(&ctx, &form.locale);
+    draft.body_md = crate::media::localize(state, ctx, draft.body_md).await;
+    let locale = chosen_locale(ctx, &form.locale);
     if namespace == "template"
-        && let Some(message) = template_refusal(&state, &ctx, bare, &locale, &draft.body_md).await?
+        && let Some(message) = template_refusal(state, ctx, bare, &locale, &draft.body_md).await?
     {
-        return new_form_again(&ctx, &form, &slug, &message, false);
+        return new_form_again(ctx, &form, &slug, &message, false);
     }
     if let Some(message) = crate::newcomer::refusal(
-        &state,
-        &ctx,
+        state,
+        ctx,
         crate::newcomer::Change::Create {
             body: &draft.body_md,
         },
     )
     .await?
     {
-        return new_form_again(&ctx, &form, &slug, &message, false);
+        return new_form_again(ctx, &form, &slug, &message, false);
     }
 
     // The unique index is the real guard; this answers the common case, and an
@@ -1778,7 +1810,7 @@ pub async fn create_page(
     .fetch_optional(&state.db)
     .await?;
     if let Some(row) = taken {
-        return slug_taken(&ctx, &slug, row.deleted_at.is_some());
+        return slug_taken(ctx, &slug, row.deleted_at.is_some());
     }
 
     // Where the wiki reviews new pages, one without the pass is a page with
@@ -1799,7 +1831,7 @@ pub async fn create_page(
         .execute(&mut *tx)
         .await
         {
-            Err(err) if is_unique_violation(&err) => return slug_taken(&ctx, &slug, false),
+            Err(err) if is_unique_violation(&err) => return slug_taken(ctx, &slug, false),
             result => result?,
         };
         let revision_id = crate::review::save_pending(
@@ -1826,10 +1858,10 @@ pub async fn create_page(
             },
         )
         .await;
-        crate::notify::watch_written(&state.db, &ctx, &slug).await;
+        crate::notify::watch_written(&state.db, ctx, &slug).await;
         crate::notify::waiting(
             &state.db,
-            &ctx,
+            ctx,
             ctx.actor.user_id,
             &draft.title,
             draft.summary.as_deref(),
@@ -1848,7 +1880,7 @@ pub async fn create_page(
         return Ok(see_other(&ctx.link_for(&locale, &format!("/{slug}"))));
     }
 
-    let prepared = prepare(&state, &ctx, &slug, &draft.body_md).await?;
+    let prepared = prepare(state, ctx, &slug, &draft.body_md).await?;
     let page_id = Uuid::new_v4();
     let revision_id = Uuid::new_v4();
     let mut tx = state.db.begin().await?;
@@ -1865,7 +1897,7 @@ pub async fn create_page(
     .execute(&mut *tx)
     .await
     {
-        Err(err) if is_unique_violation(&err) => return slug_taken(&ctx, &slug, false),
+        Err(err) if is_unique_violation(&err) => return slug_taken(ctx, &slug, false),
         result => result?,
     };
     sqlx::query!(
@@ -1889,7 +1921,7 @@ pub async fn create_page(
     .await?;
     index(
         &mut tx,
-        &ctx,
+        ctx,
         page_id,
         &locale,
         &draft.title,
@@ -1899,7 +1931,7 @@ pub async fn create_page(
     .await?;
     tx.commit().await?;
 
-    after_save(&state, &ctx, page_id, &prepared).await;
+    after_save(state, ctx, page_id, &prepared).await;
     audit::record_or_log(
         &state.db,
         audit::Entry {
@@ -1912,7 +1944,7 @@ pub async fn create_page(
         },
     )
     .await;
-    crate::notify::watch_written(&state.db, &ctx, &slug).await;
+    crate::notify::watch_written(&state.db, ctx, &slug).await;
     if let Some(author) = ctx.actor.user_id {
         crate::drafts::clear(
             &state.db,
