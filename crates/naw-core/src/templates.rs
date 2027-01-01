@@ -20,6 +20,7 @@ const TEMPLATES: &[&str] = &[
     "edit.html",
     "_formats.html",
     "_upload_fields.html",
+    "_upload_preview.html",
     "login.html",
     "password.html",
     "two_factor.html",

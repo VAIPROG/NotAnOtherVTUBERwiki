@@ -42,7 +42,7 @@ pub async fn layer(req: Request<Body>, next: Next) -> Response {
 fn policy(nonce: &str) -> String {
     format!(
         "default-src 'self'; script-src 'self' 'nonce-{nonce}'; \
-         style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; \
+         style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; \
          base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
 }
@@ -64,7 +64,10 @@ mod tests {
         );
         assert!(policy.contains("frame-ancestors 'none'"), "{policy}");
         assert!(policy.contains("object-src 'none'"), "{policy}");
-        assert!(policy.contains("img-src 'self' data:;"), "{policy}");
+        assert!(
+            policy.contains("img-src 'self' data: blob:; media-src 'self' blob:;"),
+            "{policy}"
+        );
     }
 
     #[test]

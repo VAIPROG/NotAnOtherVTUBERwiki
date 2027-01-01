@@ -1,0 +1,67 @@
+<details class="upload-preview upload-field" hidden>
+  <summary>{{ t("media.preview") }}</summary>
+  <div class="upload-stage"></div>
+  <span class="field-note" role="status" data-error="{{ t('media.preview_error') }}"></span>
+</details>
+<script nonce="{{ csp_nonce() }}">
+(function () {
+  var box = document.currentScript.previousElementSibling;
+  var form = box.closest("form"), dialog = box.closest("dialog");
+  var input = form.querySelector('input[type="file"]');
+  var stage = box.querySelector(".upload-stage"), status = box.querySelector('[role="status"]');
+  var file, url;
+  function clear() {
+    var player = stage.firstElementChild;
+    if (player && player.pause) player.pause();
+    stage.replaceChildren();
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+    status.textContent = "";
+  }
+  function render() {
+    clear();
+    if (!file || !box.open) return;
+    var kind = file.type.split("/")[0];
+    var el = document.createElement(kind === "image" ? "img" : kind);
+    if (kind === "image") {
+      el.alt = file.name;
+      el.onload = function () {
+        if (stage.contains(el)) status.textContent = el.naturalWidth + " × " + el.naturalHeight + " px";
+      };
+    } else {
+      el.controls = true;
+      el.preload = "metadata";
+      el.playsInline = true;
+      el.onloadedmetadata = function () {
+        if (!stage.contains(el) || !isFinite(el.duration)) return;
+        var size = el.videoWidth ? el.videoWidth + " × " + el.videoHeight + " px · " : "";
+        status.textContent = size + Math.floor(el.duration / 60) + ":" + String(Math.floor(el.duration % 60)).padStart(2, "0");
+      };
+    }
+    el.onerror = function () {
+      if (!stage.contains(el)) return;
+      clear();
+      status.textContent = status.dataset.error;
+    };
+    stage.appendChild(el);
+    url = URL.createObjectURL(file);
+    el.src = url;
+  }
+  function select(next) {
+    clear();
+    file = next && /^(image\/(png|jpeg|gif|webp|avif)|audio\/[\w.+-]+|video\/(mp4|webm))$/i.test(next.type) ? next : null;
+    box.hidden = !file;
+    if (!file) box.open = false;
+    else if (box.open) render();
+    else if (dialog) box.open = true;
+  }
+  box.addEventListener("toggle", render);
+  if (input) {
+    input.addEventListener("change", function () { select(input.files[0]); });
+    select(input.files[0]);
+  }
+  form.addEventListener("reset", function () { select(null); });
+  form.addEventListener("upload-preview", function (event) { select(event.detail); });
+  if (dialog) dialog.addEventListener("close", function () { select(null); });
+})();
+</script>

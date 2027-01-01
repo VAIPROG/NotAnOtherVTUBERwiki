@@ -212,6 +212,7 @@
 <dialog id="upload-dialog" aria-labelledby="upload-title">
   <form method="dialog" class="settings-stack">
     <h2 id="upload-title">{{ t("media.upload") }}</h2>
+    {% include "_upload_preview.html" %}
     {% include "_upload_fields.html" %}
     <div class="upload-actions">
       <button class="button-preview" type="button" id="upload-cancel">{{ t("formats.cancel") }}</button>
@@ -569,11 +570,12 @@
   var uploadTimer;
   var imageStatus = document.getElementById("image-status");
   var dialog = document.getElementById("upload-dialog");
-  function askDetails(original) {
+  function askDetails(original, file) {
     return new Promise(function (resolve) {
       var form = dialog.querySelector("form");
       var field = form.elements.namedItem("name");
       form.reset();
+      if (file) form.dispatchEvent(new CustomEvent("upload-preview", { detail: file }));
       field.value = original.slice(0, field.maxLength);
       var start = area.selectionStart, end = area.selectionEnd;
       dialog.returnValue = "";
@@ -616,7 +618,7 @@
       if (imageMax && file.size > imageMax) {
         return Promise.resolve(file.name + ": " + imageFile.dataset.tooLarge);
       }
-      var data = await askDetails(file.name);
+      var data = await askDetails(file.name, file);
       if (!data) return null;
       data.append("file", file);
       say(imageFile.dataset.uploading.replace("{name}", file.name), true);

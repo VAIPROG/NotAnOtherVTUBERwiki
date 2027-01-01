@@ -37,3 +37,5 @@ refused_metadata = "Use up to 120 characters for the name and 2,000 for the desc
 pick_file = "Choose file"
 pick_again = "Replace"
 drop_file = "Drop a file here"
+preview = "Preview"
+preview_error = "This browser cannot preview the file. You can still try uploading it."
